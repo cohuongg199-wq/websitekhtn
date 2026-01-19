@@ -73,7 +73,7 @@
         </div>
     </div>
 
-    <!-- ⭐⭐⭐ PHẦN PHÂN TÍCH AI - ĐÃ CẢI TIẾN ⭐⭐⭐ -->
+    <!-- ⭐⭐⭐ PHẦN PHÂN TÍCH AI - ĐÃ SỬA AN TOÀN ⭐⭐⭐ -->
     {% if ai_analysis %}
     <div class="row mb-4">
         <div class="col-12">
@@ -87,6 +87,7 @@
 
                 <div class="ai-content">
                     <!-- Đánh giá tổng quan -->
+                    {% if ai_analysis.overall_assessment %}
                     <div class="ai-card assessment-card">
                         <div class="ai-card-header">
                             <i class="fas fa-clipboard-check"></i> Đánh Giá Tổng Quan
@@ -95,9 +96,11 @@
                             <p class="ai-text">{{ ai_analysis.overall_assessment }}</p>
                         </div>
                     </div>
+                    {% endif %}
 
                     <!-- Điểm mạnh & Điểm yếu -->
                     <div class="row mb-3">
+                        {% if ai_analysis.strengths %}
                         <div class="col-md-6 mb-3">
                             <div class="ai-card strengths-card">
                                 <div class="ai-card-header">
@@ -108,6 +111,9 @@
                                 </div>
                             </div>
                         </div>
+                        {% endif %}
+                        
+                        {% if ai_analysis.weaknesses %}
                         <div class="col-md-6 mb-3">
                             <div class="ai-card weaknesses-card">
                                 <div class="ai-card-header">
@@ -118,9 +124,11 @@
                                 </div>
                             </div>
                         </div>
+                        {% endif %}
                     </div>
 
                     <!-- Kế hoạch học tập -->
+                    {% if ai_analysis.study_plan %}
                     <div class="ai-card study-plan-card">
                         <div class="ai-card-header">
                             <i class="fas fa-graduation-cap"></i> Kế Hoạch Học Tập
@@ -129,8 +137,10 @@
                             <div class="ai-list-content" id="studyPlanList"></div>
                         </div>
                     </div>
+                    {% endif %}
 
                     <!-- Lời động viên -->
+                    {% if ai_analysis.encouragement %}
                     <div class="ai-card encouragement-card">
                         <div class="ai-card-header">
                             <i class="fas fa-heart"></i> Lời Động Viên
@@ -139,46 +149,109 @@
                             <p class="ai-text encouragement-text">{{ ai_analysis.encouragement }}</p>
                         </div>
                     </div>
+                    {% endif %}
                 </div>
             </div>
         </div>
     </div>
 
-    <!-- ⭐ SCRIPT XỬ LÝ AI ANALYSIS ⭐ -->
+    <!-- ⭐ SCRIPT XỬ LÝ AI ANALYSIS - ĐÃ SỬA AN TOÀN ⭐ -->
     <script>
-        // Dữ liệu AI analysis
+        // ✅ AN TOÀN: Sử dụng default values và kiểm tra null
         const aiAnalysis = {
-            strengths: {{ ai_analysis.strengths | tojson | safe }},
-            weaknesses: {{ ai_analysis.weaknesses | tojson | safe }},
-            study_plan: {{ ai_analysis.study_plan | tojson | safe }}
+            strengths: {{ (ai_analysis.strengths if ai_analysis and ai_analysis.strengths else '') | tojson | safe }},
+            weaknesses: {{ (ai_analysis.weaknesses if ai_analysis and ai_analysis.weaknesses else '') | tojson | safe }},
+            study_plan: {{ (ai_analysis.study_plan if ai_analysis and ai_analysis.study_plan else '') | tojson | safe }}
         };
 
-        // Hàm format bullet points
+        console.log('🤖 AI Analysis Data:', aiAnalysis);
+
+        // Hàm format bullet points - ĐÃ CẢI TIẾN
         function formatBulletPoints(text) {
-            if (!text) return '<p class="text-muted">Không có dữ liệu</p>';
+            if (!text || text === '' || text === null) {
+                return '<p class="text-muted">Không có dữ liệu</p>';
+            }
             
-            // Tách theo \n hoặc <br>
-            const lines = text.split(/\n|<br>/g).filter(line => line.trim());
-            
-            let html = '<ul class="ai-bullet-list">';
-            lines.forEach(line => {
-                line = line.trim();
-                if (line) {
-                    // Loại bỏ emoji/số ở đầu nếu có (để thêm lại sau)
-                    const cleanLine = line.replace(/^[•\-\*✅⚠️❌🔥💡📚🎯\d️⃣\.\)]+\s*/, '');
-                    html += `<li>${cleanLine}</li>`;
+            // Nếu text là string
+            if (typeof text === 'string') {
+                // Tách theo \n hoặc <br>
+                const lines = text.split(/\n|<br>/g).filter(line => line.trim());
+                
+                if (lines.length === 0) {
+                    return '<p class="text-muted">Không có dữ liệu</p>';
                 }
-            });
-            html += '</ul>';
+                
+                let html = '<ul class="ai-bullet-list">';
+                lines.forEach(line => {
+                    line = line.trim();
+                    if (line) {
+                        // Loại bỏ emoji/số ở đầu nếu có
+                        const cleanLine = line.replace(/^[•\-\*✅⚠️❌🔥💡📚🎯\d️⃣\.\)]+\s*/, '');
+                        if (cleanLine) {
+                            html += `<li>${cleanLine}</li>`;
+                        }
+                    }
+                });
+                html += '</ul>';
+                
+                return html;
+            }
             
-            return html;
+            // Nếu text là array
+            if (Array.isArray(text)) {
+                if (text.length === 0) {
+                    return '<p class="text-muted">Không có dữ liệu</p>';
+                }
+                
+                let html = '<ul class="ai-bullet-list">';
+                text.forEach(item => {
+                    if (item && typeof item === 'string') {
+                        const cleanLine = item.trim().replace(/^[•\-\*✅⚠️❌🔥💡📚🎯\d️⃣\.\)]+\s*/, '');
+                        if (cleanLine) {
+                            html += `<li>${cleanLine}</li>`;
+                        }
+                    }
+                });
+                html += '</ul>';
+                
+                return html;
+            }
+            
+            return '<p class="text-muted">Định dạng không hợp lệ</p>';
         }
 
-        // Render vào DOM
-        document.getElementById('strengthsList').innerHTML = formatBulletPoints(aiAnalysis.strengths);
-        document.getElementById('weaknessesList').innerHTML = formatBulletPoints(aiAnalysis.weaknesses);
-        document.getElementById('studyPlanList').innerHTML = formatBulletPoints(aiAnalysis.study_plan);
+        // Render vào DOM với error handling
+        try {
+            const strengthsEl = document.getElementById('strengthsList');
+            const weaknessesEl = document.getElementById('weaknessesList');
+            const studyPlanEl = document.getElementById('studyPlanList');
+            
+            if (strengthsEl) {
+                strengthsEl.innerHTML = formatBulletPoints(aiAnalysis.strengths);
+            }
+            
+            if (weaknessesEl) {
+                weaknessesEl.innerHTML = formatBulletPoints(aiAnalysis.weaknesses);
+            }
+            
+            if (studyPlanEl) {
+                studyPlanEl.innerHTML = formatBulletPoints(aiAnalysis.study_plan);
+            }
+            
+            console.log('✅ Đã render AI analysis thành công');
+        } catch (error) {
+            console.error('❌ Lỗi render AI analysis:', error);
+        }
     </script>
+    {% else %}
+    <!-- Hiển thị khi không có AI analysis -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="alert alert-info">
+                <i class="fas fa-info-circle"></i> Phân tích AI không khả dụng cho bài làm này.
+            </div>
+        </div>
+    </div>
     {% endif %}
     <!-- ⭐⭐⭐ KẾT THÚC PHẦN PHÂN TÍCH AI ⭐⭐⭐ -->
 
@@ -317,6 +390,7 @@ document.querySelectorAll('.nav-link-btn').forEach(link => {
 </script>
 
 <style>
+/* ... (giữ nguyên tất cả CSS) ... */
 :root {
     --primary-color: #2563eb;
     --success-color: #10b981;
@@ -404,7 +478,6 @@ document.querySelectorAll('.nav-link-btn').forEach(link => {
     color: white;
 }
 
-/* ========== AI ANALYSIS STYLES - ĐÃ CẢI TIẾN ========== */
 .ai-analysis-section {
     background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%);
     border: 2px solid #0ea5e9;
@@ -491,7 +564,6 @@ document.querySelectorAll('.nav-link-btn').forEach(link => {
     margin-bottom: 0;
 }
 
-/* ⭐ BULLET LIST STYLE - MỚI ⭐ */
 .ai-list-content {
     color: var(--text-primary);
     font-size: 1rem;
@@ -557,7 +629,6 @@ document.querySelectorAll('.nav-link-btn').forEach(link => {
     color: #be185d;
 }
 
-/* ========== WRONG ANSWERS ========== */
 .wrong-answers-card {
     background: var(--bg-white);
     border: 1px solid var(--border-color);
@@ -625,7 +696,6 @@ document.querySelectorAll('.nav-link-btn').forEach(link => {
     color: white;
 }
 
-/* ========== BUTTONS ========== */
 .btn-action {
     border: none;
     border-radius: 10px;

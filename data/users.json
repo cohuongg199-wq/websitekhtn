@@ -38,5 +38,13 @@
     "email": "dmkasnfoa@gmail.com",
     "role": "student",
     "created_at": "2025-10-23T11:04:27.985261"
+  },
+  {
+    "id": "6",
+    "username": "test",
+    "password": "scrypt:32768:8:1$FWXi2qpgAShcRHri$7444f69ec5546089bc5be41f19f422ab3de9f67385f4d2f94c851b88999bec2368bf83711c2d83f0bc57f2e937dbf04c4455f9a7ea8b3fd3250701b80c352570",
+    "email": "test@gmail.com",
+    "role": "student",
+    "created_at": "2026-01-20T02:32:54.358915"
   }
 ]

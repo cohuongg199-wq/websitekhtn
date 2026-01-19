@@ -14,7 +14,7 @@
         </div>
     </div>
 
-    {% if results|length > 0 %}
+    {% if results and results|length > 0 %}
         <!-- Thống kê tổng quan -->
         <div class="row mb-4">
             <div class="col-md-3 mb-3">
@@ -29,7 +29,13 @@
             <div class="col-md-3 mb-3">
                 <div class="stat-card">
                     <div class="card-body">
-                        {% set avg_score = (results | sum(attribute='score')) / (results | length) %}
+                        {% set total_score = namespace(value=0) %}
+                        {% for r in results %}
+                            {% if r.score is defined and r.score is not none %}
+                                {% set total_score.value = total_score.value + r.score %}
+                            {% endif %}
+                        {% endfor %}
+                        {% set avg_score = (total_score.value / results|length) if results|length > 0 else 0 %}
                         <h3 class="stat-number text-success">{{ "%.2f" | format(avg_score) }}</h3>
                         <p class="stat-label">Điểm trung bình</p>
                     </div>
@@ -39,7 +45,13 @@
             <div class="col-md-3 mb-3">
                 <div class="stat-card">
                     <div class="card-body">
-                        {% set max_score = results | map(attribute='score') | max %}
+                        {% set valid_scores = [] %}
+                        {% for r in results %}
+                            {% if r.score is defined and r.score is not none %}
+                                {% set _ = valid_scores.append(r.score) %}
+                            {% endif %}
+                        {% endfor %}
+                        {% set max_score = valid_scores|max if valid_scores|length > 0 else 0 %}
                         <h3 class="stat-number text-warning">{{ max_score }}</h3>
                         <p class="stat-label">Điểm cao nhất</p>
                     </div>
@@ -49,7 +61,13 @@
             <div class="col-md-3 mb-3">
                 <div class="stat-card">
                     <div class="card-body">
-                        {% set min_score = results | map(attribute='score') | min %}
+                        {% set valid_scores = [] %}
+                        {% for r in results %}
+                            {% if r.score is defined and r.score is not none %}
+                                {% set _ = valid_scores.append(r.score) %}
+                            {% endif %}
+                        {% endfor %}
+                        {% set min_score = valid_scores|min if valid_scores|length > 0 else 0 %}
                         <h3 class="stat-number text-danger">{{ min_score }}</h3>
                         <p class="stat-label">Điểm thấp nhất</p>
                     </div>
@@ -85,32 +103,37 @@
                                     <tr>
                                         <td>{{ loop.index }}</td>
                                         <td>
-                                            <strong class="exam-title-text">{{ result.exam_title }}</strong>
+                                            <strong class="exam-title-text">{{ result.exam_title if result.exam_title else 'Không rõ' }}</strong>
                                         </td>
                                         <td>
-                                            <span class="subject-badge" style="background: {{ result.subject_color }};">
-                                                {{ result.subject_icon }} {{ result.subject_name }}
+                                            <span class="subject-badge" style="background: {{ result.subject_color if result.subject_color else '#95a5a6' }};">
+                                                {{ result.subject_icon if result.subject_icon else '📚' }} 
+                                                {{ result.subject_name if result.subject_name else 'Không rõ' }}
                                             </span>
                                         </td>
                                         <td>
+                                            {% set score = result.score if result.score is defined and result.score is not none else 0 %}
                                             <span class="score-badge 
-                                                {% if result.score >= 8 %}score-excellent
-                                                {% elif result.score >= 5 %}score-good
+                                                {% if score >= 8 %}score-excellent
+                                                {% elif score >= 5 %}score-good
                                                 {% else %}score-poor
                                                 {% endif %}">
-                                                {{ result.score }}
+                                                {{ score }}
                                             </span>
                                         </td>
                                         <td>
-                                            {{ result.correct_count }}/{{ result.total_questions }}
+                                            {% set correct = result.correct_count if result.correct_count is defined else 0 %}
+                                            {% set total = result.total_questions if result.total_questions is defined else 0 %}
+                                            {{ correct }}/{{ total }}
                                         </td>
                                         <td>
                                             <small class="time-text">
                                                 <i class="fas fa-clock"></i> 
-                                                {{ result.submitted_at }}
+                                                {{ result.submitted_at if result.submitted_at else 'Không rõ' }}
                                             </small>
                                         </td>
                                         <td>
+                                            {% if result.subject and result.exam_id %}
                                             <a href="{{ url_for('ket_qua_tracnghiem', subject=result.subject, exam_id=result.exam_id) }}" 
                                                class="action-btn me-2" 
                                                title="Xem kết quả">
@@ -121,6 +144,9 @@
                                                title="Làm lại">
                                                 <i class="fas fa-redo"></i>
                                             </a>
+                                            {% else %}
+                                            <span class="text-muted">N/A</span>
+                                            {% endif %}
                                         </td>
                                     </tr>
                                     {% endfor %}
@@ -176,57 +202,94 @@
     </div>
 </div>
 
-{% if results|length >= 3 %}
+{% if results and results|length >= 3 %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
-    const ctx = document.getElementById('progressChart').getContext('2d');
-    
-    const results = {{ results[:10] | tojson }};
-    const labels = results.map((r, i) => `Bài ${results.length - i}`);
-    const scores = results.map(r => r.score);
-    
-    new Chart(ctx, {
-        type: 'line',
-        data: {
-            labels: labels.reverse(),
-            datasets: [{
-                label: 'Điểm số',
-                data: scores.reverse(),
-                borderColor: 'rgb(75, 192, 192)',
-                backgroundColor: 'rgba(75, 192, 192, 0.2)',
-                tension: 0.4,
-                fill: true
-            }]
-        },
-        options: {
-            responsive: true,
-            plugins: {
-                legend: {
-                    display: true,
-                    position: 'top',
-                },
-                title: {
-                    display: true,
-                    text: 'Biểu đồ điểm số 10 bài gần nhất'
-                }
+    try {
+        const ctx = document.getElementById('progressChart');
+        if (!ctx) {
+            console.error('Canvas element not found');
+            return;
+        }
+        
+        // ✅ CLEAN DATA TRƯỚC KHI VẼ BIỂU ĐỒ
+        const rawResults = {{ results[:10] | tojson | safe }};
+        
+        // Lọc và clean dữ liệu
+        const cleanResults = [];
+        for (let i = 0; i < rawResults.length; i++) {
+            const r = rawResults[i];
+            if (r && typeof r.score === 'number' && !isNaN(r.score)) {
+                cleanResults.push({
+                    score: r.score,
+                    title: r.exam_title || `Bài ${i + 1}`,
+                    index: i
+                });
+            }
+        }
+        
+        if (cleanResults.length === 0) {
+            console.warn('Không có dữ liệu hợp lệ để vẽ biểu đồ');
+            ctx.parentElement.innerHTML = '<p class="text-center text-muted">Không đủ dữ liệu để hiển thị biểu đồ</p>';
+            return;
+        }
+        
+        const labels = cleanResults.map((r, i) => `Bài ${cleanResults.length - i}`);
+        const scores = cleanResults.map(r => r.score);
+        
+        new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: labels.reverse(),
+                datasets: [{
+                    label: 'Điểm số',
+                    data: scores.reverse(),
+                    borderColor: 'rgb(75, 192, 192)',
+                    backgroundColor: 'rgba(75, 192, 192, 0.2)',
+                    tension: 0.4,
+                    fill: true
+                }]
             },
-            scales: {
-                y: {
-                    beginAtZero: true,
-                    max: 10,
-                    ticks: {
-                        stepSize: 1
+            options: {
+                responsive: true,
+                plugins: {
+                    legend: {
+                        display: true,
+                        position: 'top',
+                    },
+                    title: {
+                        display: true,
+                        text: `Biểu đồ điểm số ${cleanResults.length} bài gần nhất`
+                    }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        max: 10,
+                        ticks: {
+                            stepSize: 1
+                        }
                     }
                 }
             }
+        });
+        
+        console.log('✅ Đã vẽ biểu đồ thành công với', cleanResults.length, 'điểm');
+        
+    } catch (error) {
+        console.error('❌ Lỗi vẽ biểu đồ:', error);
+        const ctx = document.getElementById('progressChart');
+        if (ctx && ctx.parentElement) {
+            ctx.parentElement.innerHTML = '<p class="text-center text-danger">Lỗi hiển thị biểu đồ</p>';
         }
-    });
+    }
 });
 </script>
 {% endif %}
 
 <style>
+/* ... (GIỮ NGUYÊN TẤT CẢ CSS) ... */
 :root {
     --primary-color: #2563eb;
     --success-color: #10b981;

@@ -292,5 +292,299 @@
     "created_at": "2026-01-20T02:09:06.609432",
     "status": "active",
     "submissions_count": 0
+  },
+  {
+    "id": "exam_20260120024503_2",
+    "teacher_id": "1",
+    "title": "Đề thi trắc nghiệm Sinh học 9",
+    "subject": "sinh_hoc",
+    "subject_name": "Sinh Hoc",
+    "time_limit": 20,
+    "total_questions": 20,
+    "questions": [
+      {
+        "id": "q1",
+        "number": 1,
+        "question": "Đơn vị cấu trúc và chức năng cơ bản của cơ thể sống là:",
+        "options": [
+          "A. Mô",
+          "B. Cơ quan",
+          "C. Tế bào",
+          "D. Hệ cơ quan"
+        ],
+        "correct_answer": "C",
+        "explanation": "Tế bào là đơn vị nhỏ nhất có đầy đủ các đặc tính của sự sống và thực hiện mọi chức năng cơ bản của cơ thể sống.",
+        "difficulty": "easy"
+      },
+      {
+        "id": "q2",
+        "number": 2,
+        "question": "ADN có cấu trúc dạng:",
+        "options": [
+          "A. Chuỗi đơn",
+          "B. Chuỗi xoắn kép",
+          "C. Chuỗi thẳng",
+          "D. Chuỗi vòng"
+        ],
+        "correct_answer": "B",
+        "explanation": "Phân tử ADN được cấu tạo bởi hai mạch pôlinuclêôtit xoắn đều quanh một trục tưởng tượng, tạo thành cấu trúc chuỗi xoắn kép.",
+        "difficulty": "easy"
+      },
+      {
+        "id": "q3",
+        "number": 3,
+        "question": "Trong tế bào nhân thực, ADN nằm chủ yếu ở:",
+        "options": [
+          "A. Tế bào chất",
+          "B. Ribôxôm",
+          "C. Nhân tế bào",
+          "D. Màng sinh chất"
+        ],
+        "correct_answer": "C",
+        "explanation": "Ở tế bào nhân thực, phần lớn ADN nằm trong nhân tế bào, tạo thành các nhiễm sắc thể. Một lượng nhỏ ADN cũng có thể tìm thấy ở ti thể và lục lạp.",
+        "difficulty": "easy"
+      },
+      {
+        "id": "q4",
+        "number": 4,
+        "question": "Quá trình tổng hợp ARN từ ADN được gọi là:",
+        "options": [
+          "A. Nhân đôi",
+          "B. Phiên mã",
+          "C. Dịch mã",
+          "D. Sao chép"
+        ],
+        "correct_answer": "B",
+        "explanation": "Quá trình tổng hợp ARN dựa trên khuôn mẫu ADN được gọi là phiên mã (transcription). Nhân đôi là quá trình tổng hợp ADN mới từ ADN mẹ, dịch mã là tổng hợp prôtêin.",
+        "difficulty": "medium"
+      },
+      {
+        "id": "q5",
+        "number": 5,
+        "question": "Đơn phân cấu tạo nên prôtêin là:",
+        "options": [
+          "A. Nuclêôtit",
+          "B. Axit béo",
+          "C. Axit amin",
+          "D. Đường đơn"
+        ],
+        "correct_answer": "C",
+        "explanation": "Prôtêin là các pôlipeptit được cấu tạo từ các đơn phân là axit amin. Nuclêôtit là đơn phân của axit nuclêic (ADN, ARN).",
+        "difficulty": "easy"
+      },
+      {
+        "id": "q6",
+        "number": 6,
+        "question": "NST thường có dạng rõ nhất vào kì nào của nguyên phân?",
+        "options": [
+          "A. Kì trung gian",
+          "B. Kì đầu",
+          "C. Kì giữa",
+          "D. Kì cuối"
+        ],
+        "correct_answer": "C",
+        "explanation": "Ở kì giữa của nguyên phân, các nhiễm sắc thể co xoắn cực đại và xếp thành một hàng trên mặt phẳng xích đạo của thoi phân bào, giúp chúng dễ quan sát nhất dưới kính hiển vi.",
+        "difficulty": "easy"
+      },
+      {
+        "id": "q7",
+        "number": 7,
+        "question": "Bộ NST lưỡng bội của người là:",
+        "options": [
+          "A. 44",
+          "B. 45",
+          "C. 46",
+          "D. 48"
+        ],
+        "correct_answer": "C",
+        "explanation": "Bộ nhiễm sắc thể lưỡng bội ($2n$) của loài người là 46 chiếc, bao gồm 44 nhiễm sắc thể thường và 2 nhiễm sắc thể giới tính.",
+        "difficulty": "easy"
+      },
+      {
+        "id": "q8",
+        "number": 8,
+        "question": "Giảm phân có vai trò tạo ra:",
+        "options": [
+          "A. Tế bào sinh dưỡng",
+          "B. Giao tử",
+          "C. Hợp tử",
+          "D. Mô mới"
+        ],
+        "correct_answer": "B",
+        "explanation": "Giảm phân là quá trình phân bào tạo ra các tế bào con có số nhiễm sắc thể giảm đi một nửa (n) so với tế bào mẹ (2n), nhằm tạo ra giao tử (tinh trùng, trứng) cho sinh sản hữu tính.",
+        "difficulty": "easy"
+      },
+      {
+        "id": "q9",
+        "number": 9,
+        "question": "Hiện tượng các cặp NST tương đồng phân li độc lập trong giảm phân dẫn đến:",
+        "options": [
+          "A. Tăng số lượng NST",
+          "B. Giảm số lượng NST",
+          "C. Biến dị tổ hợp",
+          "D. Đột biến gen"
+        ],
+        "correct_answer": "C",
+        "explanation": "Sự phân li độc lập và tổ hợp tự do của các cặp nhiễm sắc thể tương đồng trong giảm phân, cùng với sự kết hợp ngẫu nhiên của các giao tử trong thụ tinh, là nguyên nhân chính tạo ra biến dị tổ hợp.",
+        "difficulty": "medium"
+      },
+      {
+        "id": "q10",
+        "number": 10,
+        "question": "Đột biến gen là sự biến đổi trong:",
+        "options": [
+          "A. Cấu trúc tế bào",
+          "B. Số lượng NST",
+          "C. Trật tự các nuclêôtit",
+          "D. Hình dạng NST"
+        ],
+        "correct_answer": "C",
+        "explanation": "Đột biến gen là những biến đổi trong cấu trúc của gen, chủ yếu là sự thay đổi trình tự hay số lượng các cặp nuclêôtit trong phân tử ADN.",
+        "difficulty": "medium"
+      },
+      {
+        "id": "q11",
+        "number": 11,
+        "question": "Tính trạng trội là tính trạng:",
+        "options": [
+          "A. Chỉ biểu hiện ở trạng thái đồng hợp",
+          "B. Không biểu hiện ra kiểu hình",
+          "C. Luôn đi kèm tính trạng lặn",
+          "D. Biểu hiện ở kiểu gen đồng hợp và dị hợp"
+        ],
+        "correct_answer": "D",
+        "explanation": "Tính trạng trội là tính trạng biểu hiện ra kiểu hình ở cả trạng thái đồng hợp trội (ví dụ: AA) và dị hợp (ví dụ: Aa).",
+        "difficulty": "easy"
+      },
+      {
+        "id": "q12",
+        "number": 12,
+        "question": "Lai một cặp tính trạng được Menđen nghiên cứu đầu tiên là:",
+        "options": [
+          "A. Màu hoa – chiều cao",
+          "B. Hình dạng – màu sắc",
+          "C. Chiều cao thân",
+          "D. Màu hoa"
+        ],
+        "correct_answer": "C",
+        "explanation": "Menđen đã nghiên cứu 7 cặp tính trạng tương phản ở cây đậu Hà Lan. Trong các thí nghiệm về lai một cặp tính trạng, ông đã tập trung vào chiều cao thân (thân cao và thân lùn) là một ví dụ nổi bật thường được dùng để minh họa quy luật phân li.",
+        "difficulty": "medium"
+      },
+      {
+        "id": "q13",
+        "number": 13,
+        "question": "Kiểu gen dị hợp được kí hiệu là:",
+        "options": [
+          "A. AA",
+          "B. aa",
+          "C. Aa",
+          "D. aA"
+        ],
+        "correct_answer": "C",
+        "explanation": "Kiểu gen dị hợp là kiểu gen mà hai alen trên cặp nhiễm sắc thể tương đồng khác nhau, ví dụ: Aa. AA là đồng hợp trội, aa là đồng hợp lặn.",
+        "difficulty": "easy"
+      },
+      {
+        "id": "q14",
+        "number": 14,
+        "question": "Trong quần thể người, bệnh mù màu là do:",
+        "options": [
+          "A. Đột biến gen trội",
+          "B. Đột biến gen lặn trên NST thường",
+          "C. Đột biến gen lặn trên NST X",
+          "D. Đột biến NST"
+        ],
+        "correct_answer": "C",
+        "explanation": "Bệnh mù màu ở người là một bệnh di truyền do gen lặn nằm trên nhiễm sắc thể giới tính X gây ra, là ví dụ điển hình của di truyền liên kết giới tính.",
+        "difficulty": "medium"
+      },
+      {
+        "id": "q15",
+        "number": 15,
+        "question": "Thường biến là:",
+        "options": [
+          "A. Biến đổi di truyền",
+          "B. Không di truyền",
+          "C. Do đột biến gen",
+          "D. Do đột biến NST"
+        ],
+        "correct_answer": "B",
+        "explanation": "Thường biến là những biến đổi kiểu hình của cùng một kiểu gen, phát sinh trong đời cá thể dưới ảnh hưởng trực tiếp của môi trường và không di truyền cho thế hệ sau.",
+        "difficulty": "easy"
+      },
+      {
+        "id": "q16",
+        "number": 16,
+        "question": "Nhân tố nào sau đây không gây đột biến gen?",
+        "options": [
+          "A. Tia phóng xạ",
+          "B. Hóa chất",
+          "C. Nhiệt độ cao",
+          "D. Ánh sáng bình thường"
+        ],
+        "correct_answer": "D",
+        "explanation": "Tia phóng xạ, hóa chất và nhiệt độ cao là các tác nhân gây đột biến (đột biến gen và/hoặc đột biến nhiễm sắc thể). Ánh sáng bình thường không đủ năng lượng để gây biến đổi cấu trúc ADN.",
+        "difficulty": "medium"
+      },
+      {
+        "id": "q17",
+        "number": 17,
+        "question": "Biến dị tổ hợp xuất hiện chủ yếu trong quá trình:",
+        "options": [
+          "A. Nguyên phân",
+          "B. Thụ tinh",
+          "C. Giảm phân và thụ tinh",
+          "D. Sinh trưởng"
+        ],
+        "correct_answer": "C",
+        "explanation": "Biến dị tổ hợp là sự sắp xếp lại vật chất di truyền từ bố mẹ tạo ra các kiểu gen và kiểu hình mới ở con cái. Quá trình giảm phân tạo ra các giao tử đa dạng, sau đó sự kết hợp ngẫu nhiên của các giao tử trong thụ tinh tạo ra sự đa dạng này.",
+        "difficulty": "medium"
+      },
+      {
+        "id": "q18",
+        "number": 18,
+        "question": "Sinh vật biến đổi gen là sinh vật:",
+        "options": [
+          "A. Có gen bị mất",
+          "B. Có gen bị đột biến tự nhiên",
+          "C. Được con người làm thay đổi gen",
+          "D. Có kiểu hình khác thường"
+        ],
+        "correct_answer": "C",
+        "explanation": "Sinh vật biến đổi gen (GMO) là sinh vật mà vật liệu di truyền của chúng đã bị biến đổi bằng cách sử dụng các kỹ thuật công nghệ sinh học (kỹ thuật gen) để thêm, bớt hoặc sửa đổi gen, không phải là sự thay đổi tự nhiên.",
+        "difficulty": "easy"
+      },
+      {
+        "id": "q19",
+        "number": 19,
+        "question": "Ứng dụng công nghệ gen không dùng trong lĩnh vực nào sau đây?",
+        "options": [
+          "A. Y học",
+          "B. Nông nghiệp",
+          "C. Công nghiệp",
+          "D. Thời trang"
+        ],
+        "correct_answer": "D",
+        "explanation": "Công nghệ gen có nhiều ứng dụng trong y học (sản xuất thuốc, liệu pháp gen), nông nghiệp (cây trồng biến đổi gen, vật nuôi) và công nghiệp (sản xuất enzyme, nhiên liệu sinh học). Lĩnh vực thời trang không phải là một ứng dụng trực tiếp của công nghệ gen.",
+        "difficulty": "easy"
+      },
+      {
+        "id": "q20",
+        "number": 20,
+        "question": "Ý nghĩa của di truyền học là:",
+        "options": [
+          "A. Giải thích nguồn gốc sự sống",
+          "B. Dự đoán thời tiết",
+          "C. Giải thích cơ sở của tính di truyền và biến dị",
+          "D. Nghiên cứu môi trường"
+        ],
+        "correct_answer": "C",
+        "explanation": "Di truyền học là ngành khoa học nghiên cứu về tính di truyền (sự truyền đạt các tính trạng của bố mẹ cho con cái) và biến dị (sự khác biệt giữa các cá thể), giải thích các quy luật và cơ chế của chúng.",
+        "difficulty": "easy"
+      }
+    ],
+    "created_at": "2026-01-20T02:45:03.537871",
+    "status": "active",
+    "submissions_count": 0
   }
 ]

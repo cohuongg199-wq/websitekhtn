@@ -3,6 +3,7 @@ from functools import wraps
 import os
 import random
 from werkzeug.utils import secure_filename
+#from app_patch import normalize_subject, SUBJECT_MAPPING
 import uuid
 from utils.auth import register_user, login_user, get_user_by_id
 from utils.database import Database
@@ -990,7 +991,67 @@ def validate_subject(subject):
     """Kiểm tra môn học hợp lệ"""
     return subject in SUBJECTS
 
+# ============================================================================
+# MAPPING VÀ CHUẨN HÓA TÊN MÔN HỌC
+# ============================================================================
 
+SUBJECT_MAPPING = {
+    'toán': 'toan',
+    'toan': 'toan',
+    'tiếng anh': 'anh',
+    'tieng anh': 'anh',
+    'anh': 'anh',
+    'english': 'anh',
+    'vật lý': 'li',
+    'vat ly': 'li',
+    'li': 'li',
+    'ly': 'li',
+    'physics': 'li',
+    'hóa học': 'hoa',
+    'hoa hoc': 'hoa',
+    'hoa': 'hoa',
+    'chemistry': 'hoa',
+    'sinh học': 'sinh',
+    'sinh hoc': 'sinh',
+    'sinh': 'sinh',
+    'sinh_hoc': 'sinh',  # ← KEY QUAN TRỌNG
+    'biology': 'sinh',
+    'lịch sử': 'su',
+    'lich su': 'su',
+    'su': 'su',
+    'history': 'su',
+    'địa lý': 'dia',
+    'dia ly': 'dia',
+    'dia': 'dia',
+    'geography': 'dia',
+    'ngữ văn': 'nguvan',
+    'ngu van': 'nguvan',
+    'nguvan': 'nguvan',
+    'van': 'nguvan',
+    'gdcd': 'gdcd',
+    'công nghệ': 'congnghe',
+    'cong nghe': 'congnghe',
+    'congnghe': 'congnghe',
+    'tin học': 'tinhoc',
+    'tin hoc': 'tinhoc',
+    'tinhoc': 'tinhoc',
+    'informatics': 'tinhoc'
+}
+
+def normalize_subject(subject_input):
+    """Chuẩn hóa tên môn học"""
+    if not subject_input:
+        return None
+    
+    normalized = subject_input.lower().strip()
+    normalized_underscore = normalized.replace(' ', '_')
+    
+    result = SUBJECT_MAPPING.get(normalized) or SUBJECT_MAPPING.get(normalized_underscore)
+    
+    if not result and normalized in SUBJECTS:
+        result = normalized
+    
+    return result
 # ============================================================================
 # ROUTE 1: Trang chọn đề thi - ĐÃ CẬP NHẬT CHO 10 MÔN
 # ============================================================================
@@ -999,7 +1060,7 @@ def validate_subject(subject):
 @student_required
 def tracnghiem():
     """
-    Trang chọn đề thi trắc nghiệm - Hỗ trợ 10 môn học
+    Trang chọn đề thi - ĐÃ SỬA: Hiển thị cả đề từ giáo viên
     """
     print("========= DEBUG TRACNGHIEM =========")
     print(f"User ID: {session.get('user_id')}")
@@ -1010,7 +1071,7 @@ def tracnghiem():
     try:
         all_exams = []
         
-        # Đọc đề thi từ TẤT CẢ các môn học (10 môn)
+        # 1. ĐỌC ĐỀ SYSTEM (10 môn)
         for subject_code, subject_info in SUBJECTS.items():
             json_file = f'data/{subject_code}.json'
             try:
@@ -1023,28 +1084,85 @@ def tracnghiem():
                         exam['subject_name'] = subject_info['name']
                         exam['subject_icon'] = subject_info['icon']
                         exam['subject_color'] = subject_info['color']
+                        exam['source'] = 'system'
                     
                     all_exams.extend(exams)
-                    print(f"✓ Loaded {len(exams)} exams from {subject_info['name']}")
+                    if len(exams) > 0:
+                        print(f"✓ {subject_info['name']}: {len(exams)} đề (system)")
             
-            except FileNotFoundError:
-                print(f"⚠️ File {json_file} chưa tồn tại")
-                continue
-            except json.JSONDecodeError:
-                print(f"✗ File {json_file} bị lỗi định dạng")
+            except (FileNotFoundError, json.JSONDecodeError):
                 continue
         
-        # Nhóm theo môn học
+        # 2. ĐỌC ĐỀ TỪ GIÁO VIÊN
+        try:
+            with open('data/teacher_exams.json', 'r', encoding='utf-8') as f:
+                teacher_exams = json.load(f)
+                
+                print(f"\n📚 Tìm thấy {len(teacher_exams)} đề từ giáo viên")
+                
+                for exam in teacher_exams:
+                    if exam.get('status') != 'active':
+                        continue
+                    
+                    raw_subject = exam.get('subject', '')
+                    print(f"\n  - Đề: {exam.get('title')}")
+                    print(f"    Subject gốc: '{raw_subject}'")
+                    
+                    # Chuẩn hóa môn học
+                    subject_code = normalize_subject(raw_subject)
+                    print(f"    → Chuẩn hóa: '{subject_code}'")
+                    
+                    if not subject_code or subject_code not in SUBJECTS:
+                        print(f"    ✗ Không hợp lệ, bỏ qua")
+                        continue
+                    
+                    subject_info = SUBJECTS[subject_code]
+                    
+                    # Convert sang format tracnghiem
+                    converted_exam = {
+                        'id': exam['id'],
+                        'title': exam['title'],
+                        'subject': subject_code,
+                        'subject_name': subject_info['name'],
+                        'subject_icon': subject_info['icon'],
+                        'subject_color': subject_info['color'],
+                        'time_limit': exam.get('time_limit', 45),
+                        'questions': exam.get('questions', []),
+                        'source': 'teacher',
+                        'teacher_id': exam.get('teacher_id'),
+                        'created_at': exam.get('created_at')
+                    }
+                    
+                    all_exams.append(converted_exam)
+                    print(f"    ✓ Đã thêm vào {subject_info['name']}")
+        
+        except FileNotFoundError:
+            print("\n⚠️ Chưa có file teacher_exams.json")
+        except json.JSONDecodeError as e:
+            print(f"\n✗ Lỗi JSON: {e}")
+        except Exception as e:
+            print(f"\n✗ Lỗi: {e}")
+            import traceback
+            traceback.print_exc()
+        
+        # 3. NHÓM THEO MÔN
         exams_by_subject = {}
         for subject_code in SUBJECTS.keys():
             exams_by_subject[subject_code] = [
                 e for e in all_exams if e['subject'] == subject_code
             ]
         
-        print(f"Total exams: {len(all_exams)}")
+        # 4. THỐNG KÊ
+        print(f"\n{'='*50}")
+        print(f"📊 TỔNG KẾT:")
+        print(f"  Tổng: {len(all_exams)} đề")
         for subject_code, subject_info in SUBJECTS.items():
             count = len(exams_by_subject[subject_code])
-            print(f"{subject_info['name']}: {count} đề")
+            if count > 0:
+                system_count = sum(1 for e in exams_by_subject[subject_code] if e.get('source') == 'system')
+                teacher_count = sum(1 for e in exams_by_subject[subject_code] if e.get('source') == 'teacher')
+                print(f"  {subject_info['icon']} {subject_info['name']}: {count} đề (System: {system_count}, Teacher: {teacher_count})")
+        print(f"{'='*50}\n")
         
         return render_template('tracnghiem.html', 
                              exams_by_subject=exams_by_subject,
@@ -1052,12 +1170,11 @@ def tracnghiem():
                              username=session.get('username'))
     
     except Exception as e:
-        print(f"ERROR in tracnghiem route: {str(e)}")
+        print(f"❌ ERROR: {str(e)}")
         import traceback
         traceback.print_exc()
-        flash(f'Lỗi khi tải danh sách đề thi: {str(e)}', 'danger')
+        flash(f'Lỗi: {str(e)}', 'danger')
         return redirect(url_for('student_dashboard'))
-
 
 # ============================================================================
 # ROUTE 2: Trang làm bài thi - ĐÃ CẬP NHẬT
@@ -1067,130 +1184,148 @@ def tracnghiem():
 @student_required
 def lam_bai_tracnghiem(subject, exam_id):
     """
-    Hiển thị đề trắc nghiệm để học sinh làm bài
-    ĐÃ CẬP NHẬT: Hỗ trợ 10 môn học
+    Làm bài thi - ĐÃ SỬA: Tìm từ cả 2 nguồn + chuẩn hóa format
     """
-    # Validate môn học (10 môn)
     if not validate_subject(subject):
-        flash(' Môn học không hợp lệ', 'danger')
+        flash('Môn học không hợp lệ', 'danger')
         return redirect(url_for('tracnghiem'))
     
     subject_info = SUBJECTS[subject]
-    json_file = f'data/{subject}.json'
+    exam = None
+    exam_source = None
     
+    # Tìm trong file system trước
+    json_file = f'data/{subject}.json'
     try:
         with open(json_file, 'r', encoding='utf-8') as f:
             exams_data = json.load(f)
-            exams = exams_data.get('exams', [])
+            exam = next((e for e in exams_data.get('exams', []) if e['id'] == exam_id), None)
+            if exam:
+                exam_source = 'system'
+                print(f"✓ Tìm thấy đề trong {json_file}")
+    except (FileNotFoundError, json.JSONDecodeError):
+        pass
+    
+    # Nếu không có, tìm trong teacher_exams
+    if not exam:
+        try:
+            with open('data/teacher_exams.json', 'r', encoding='utf-8') as f:
+                teacher_exams = json.load(f)
+                exam = next((e for e in teacher_exams if e['id'] == exam_id), None)
+                if exam:
+                    exam_source = 'teacher'
+                    print(f"✓ Tìm thấy đề trong teacher_exams.json")
+                    
+                    # ========== CHUẨN HÓA FORMAT CHO ĐỀ TỪ GIÁO VIÊN ==========
+                    print("🔧 Đang chuẩn hóa format câu hỏi...")
+                    for question in exam.get('questions', []):
+                        # Kiểm tra nếu options là list (format từ Word)
+                        if isinstance(question.get('options'), list):
+                            # Convert list sang dict
+                            options_list = question['options']
+                            options_dict = {}
+                            
+                            for option in options_list:
+                                # Option dạng "A. Đáp án" hoặc "A: Đáp án"
+                                if isinstance(option, str) and len(option) > 2:
+                                    # Tách key (A, B, C, D) và value
+                                    if '. ' in option:
+                                        key, value = option.split('. ', 1)
+                                    elif ': ' in option:
+                                        key, value = option.split(': ', 1)
+                                    else:
+                                        # Fallback: lấy ký tự đầu làm key
+                                        key = option[0]
+                                        value = option[2:].strip() if len(option) > 2 else option
+                                    
+                                    options_dict[key.strip().upper()] = value.strip()
+                            
+                            # Ghi đè options bằng dict
+                            question['options'] = options_dict
+                            print(f"  ✓ Câu {question.get('number')}: {len(options_dict)} đáp án")
+        
+        except (FileNotFoundError, json.JSONDecodeError) as e:
+            print(f"✗ Lỗi đọc teacher_exams: {e}")
+        except Exception as e:
+            print(f"✗ Lỗi không xác định: {e}")
+            import traceback
+            traceback.print_exc()
+    
+    if not exam:
+        flash('Đề thi không tồn tại', 'danger')
+        return redirect(url_for('tracnghiem'))
+    
+    print(f"\n{'='*50}")
+    print(f"📝 THÔNG TIN ĐỀ THI:")
+    print(f"  ID: {exam_id}")
+    print(f"  Tiêu đề: {exam.get('title')}")
+    print(f"  Nguồn: {exam_source}")
+    print(f"  Số câu: {len(exam.get('questions', []))}")
+    if exam.get('questions'):
+        first_q = exam['questions'][0]
+        print(f"  Options type: {type(first_q.get('options'))}")
+        if isinstance(first_q.get('options'), dict):
+            print(f"  Options keys: {list(first_q['options'].keys())}")
+    print(f"{'='*50}\n")
+    
+    time_limit = exam.get('time_limit', 15)
+    
+    if not isinstance(time_limit, (int, float)) or time_limit <= 0:
+        time_limit = 15
+    
+    session_key = f'exam_start_{subject}_{exam_id}'
+    reset_param = request.args.get('reset', 'no')
+    
+    if not session.permanent:
+        session.permanent = True
+        session.modified = True
+    
+    should_create_new_session = False
+    remaining_time = time_limit * 60
+    
+    if reset_param == 'yes':
+        should_create_new_session = True
+    elif session_key not in session:
+        should_create_new_session = True
+    else:
+        try:
+            start_time_str = session.get(session_key)
+            if not start_time_str or not isinstance(start_time_str, str):
+                raise ValueError("Invalid start_time format")
             
-            exam = next((e for e in exams if e['id'] == exam_id), None)
+            start_time = datetime.fromisoformat(start_time_str)
+            elapsed_seconds = (datetime.now() - start_time).total_seconds()
             
-            if not exam:
-                flash('Đề thi không tồn tại', 'danger')
-                return redirect(url_for('tracnghiem'))
-            
-            time_limit = exam.get('time_limit', 15)
-            
-            if not isinstance(time_limit, (int, float)) or time_limit <= 0:
-                time_limit = 15
-                print(f"Warning: Invalid time_limit in exam {exam_id}, using default 15 minutes")
-            
-            session_key = f'exam_start_{subject}_{exam_id}'
-            reset_param = request.args.get('reset', 'no')
-            
-            if not session.permanent:
-                session.permanent = True
-                session.modified = True
-            
-            should_create_new_session = False
-            remaining_time = time_limit * 60
-            
-            if reset_param == 'yes':
+            if elapsed_seconds < 0 or elapsed_seconds > (time_limit * 60 * 2):
                 should_create_new_session = True
-                print(f"Reset session for exam {exam_id}")
-            
-            elif session_key not in session:
-                should_create_new_session = True
-                print(f"New session for exam {exam_id}")
             else:
-                try:
-                    start_time_str = session.get(session_key)
-                    if not start_time_str or not isinstance(start_time_str, str):
-                        raise ValueError("Invalid start_time format")
-                    
-                    start_time = datetime.fromisoformat(start_time_str)
-                    current_time = datetime.now()
-                    
-                    elapsed_seconds = (current_time - start_time).total_seconds()
-                    
-                    if elapsed_seconds < 0:
-                        print(f"ERROR: Negative elapsed time for exam {exam_id}")
-                        should_create_new_session = True
-                    elif elapsed_seconds > (time_limit * 60 * 2):
-                        print(f"WARNING: Session too old for exam {exam_id}")
-                        should_create_new_session = True
-                    else:
-                        remaining_time = (time_limit * 60) - elapsed_seconds
-                        
-                        if remaining_time <= 0:
-                            flash(' Đã hết thời gian làm bài! Vui lòng làm lại từ đầu.', 'warning')
-                            session.pop(session_key, None)
-                            session.modified = True
-                            return redirect(url_for('tracnghiem'))
-                        
-                        print(f"Exam {exam_id}: {int(remaining_time)}s remaining")
+                remaining_time = (time_limit * 60) - elapsed_seconds
                 
-                except (ValueError, KeyError, TypeError, AttributeError) as e:
-                    print(f"Session error for exam {exam_id}: {e}")
-                    should_create_new_session = True
-            
-            if should_create_new_session:
-                current_time = datetime.now()
-                session[session_key] = current_time.isoformat()
-                session.permanent = True
-                session.modified = True
-                remaining_time = time_limit * 60
-                print(f"Created new session for exam {exam_id}, expires in {time_limit} minutes")
-            
-            remaining_time = max(1, min(remaining_time, time_limit * 60))
-            remaining_time = int(remaining_time)
-            
-            print(f"""
-            ===== EXAM SESSION INFO =====
-            Exam: {exam_id} | Subject: {subject}
-            Time Limit: {time_limit} minutes
-            Remaining: {remaining_time} seconds ({remaining_time//60}m {remaining_time%60}s)
-            Session Key: {session_key}
-            Session Permanent: {session.permanent}
-            ============================
-            """)
-            
-            return render_template('baitap.html',
-                                 exam=exam,
-                                 subject=subject,
-                                 subject_name=subject_info['name'],
-                                 subject_icon=subject_info['icon'],
-                                 subject_color=subject_info['color'],
-                                 time_limit=time_limit,
-                                 remaining_time=remaining_time,
-                                 username=session.get('username'))
+                if remaining_time <= 0:
+                    flash('Hết thời gian!', 'warning')
+                    session.pop(session_key, None)
+                    session.modified = True
+                    return redirect(url_for('tracnghiem'))
+        except:
+            should_create_new_session = True
     
-    except FileNotFoundError:
-        flash('⚠️ Không tìm thấy dữ liệu đề thi', 'danger')
-        return redirect(url_for('tracnghiem'))
+    if should_create_new_session:
+        session[session_key] = datetime.now().isoformat()
+        session.permanent = True
+        session.modified = True
+        remaining_time = time_limit * 60
     
-    except json.JSONDecodeError as e:
-        flash('⚠️ Dữ liệu đề thi bị lỗi định dạng', 'danger')
-        print(f"JSON decode error: {e}")
-        return redirect(url_for('tracnghiem'))
+    remaining_time = max(1, min(remaining_time, time_limit * 60))
     
-    except Exception as e:
-        flash(f'⚠️ Lỗi không xác định: {str(e)}', 'danger')
-        print(f"Unexpected error in lam_bai_tracnghiem: {e}")
-        import traceback
-        traceback.print_exc()
-        return redirect(url_for('tracnghiem'))
-
+    return render_template('baitap.html',
+                         exam=exam,
+                         subject=subject,
+                         subject_name=subject_info['name'],
+                         subject_icon=subject_info['icon'],
+                         subject_color=subject_info['color'],
+                         time_limit=time_limit,
+                         remaining_time=int(remaining_time),
+                         username=session.get('username'))
 
 # ============================================================================
 # ROUTE 3: API kiểm tra thời gian - ĐÃ CẬP NHẬT
@@ -1286,9 +1421,11 @@ def api_check_exam_time(subject, exam_id):
 @student_required
 def nop_bai_tracnghiem():
     """
-    Nộp bài - Hỗ trợ cả trắc nghiệm và tự luận
-    Điểm tổng luôn quy về thang 10
-    ⭐ ĐÃ TÍCH HỢP AI PHÂN TÍCH ⭐
+    Nộp bài - ĐÃ SỬA HOÀN CHỈNH
+    - Hỗ trợ cả đề từ giáo viên và hệ thống
+    - Xử lý đúng format options (dict/list)
+    - Tích hợp AI phân tích
+    - Clean data trước khi lưu JSON
     """
     try:
         data = request.get_json()
@@ -1298,8 +1435,8 @@ def nop_bai_tracnghiem():
         
         subject = data.get('subject')
         exam_id = data.get('exam_id')
-        answers = data.get('answers', {})      # Câu trắc nghiệm
-        essays = data.get('essays', {})        # Câu tự luận (nếu có)
+        answers = data.get('answers', {})
+        essays = data.get('essays', {})
         
         # Validate
         if not subject or not exam_id:
@@ -1313,14 +1450,43 @@ def nop_bai_tracnghiem():
         if session_key not in session:
             return jsonify({'success': False, 'message': '⚠️ Session đã hết hạn'}), 403
         
-        # Load đề thi
+        # ========== TÌM ĐỀ THI TỪ CẢ 2 NGUỒN ==========
+        exam = None
+        exam_source = None
+        
+        # 1. Tìm trong file system trước
         json_file = f'data/{subject}.json'
-        with open(json_file, 'r', encoding='utf-8') as f:
-            exams_data = json.load(f)
-            exam = next((e for e in exams_data.get('exams', []) if e['id'] == exam_id), None)
+        try:
+            with open(json_file, 'r', encoding='utf-8') as f:
+                exams_data = json.load(f)
+                exam = next((e for e in exams_data.get('exams', []) if e['id'] == exam_id), None)
+                if exam:
+                    exam_source = 'system'
+                    print(f"✓ Tìm thấy đề trong {json_file}")
+        except (FileNotFoundError, json.JSONDecodeError):
+            pass
+        
+        # 2. Nếu không có, tìm trong teacher_exams
+        if not exam:
+            try:
+                with open('data/teacher_exams.json', 'r', encoding='utf-8') as f:
+                    teacher_exams = json.load(f)
+                    exam = next((e for e in teacher_exams if e['id'] == exam_id), None)
+                    if exam:
+                        exam_source = 'teacher'
+                        print(f"✓ Tìm thấy đề trong teacher_exams.json")
+            except (FileNotFoundError, json.JSONDecodeError):
+                pass
         
         if not exam:
             return jsonify({'success': False, 'message': 'Không tìm thấy đề thi'}), 404
+        
+        print(f"\n{'='*50}")
+        print(f"📝 NỘP BÀI:")
+        print(f"  Đề: {exam.get('title')}")
+        print(f"  Nguồn: {exam_source}")
+        print(f"  Số câu trả lời: {len(answers)}")
+        print(f"{'='*50}\n")
         
         # Kiểm tra thời gian
         time_limit = exam.get('time_limit', 15)
@@ -1331,13 +1497,13 @@ def nop_bai_tracnghiem():
             if elapsed_seconds > (time_limit * 60):
                 session.pop(session_key, None)
                 return jsonify({'success': False, 'message': '⏰ Hết thời gian!'}), 403
-        except:
+        except Exception as e:
+            print(f"Lỗi kiểm tra thời gian: {e}")
             return jsonify({'success': False, 'message': 'Session không hợp lệ'}), 403
         
         # ========== LẤY CẤU HÌNH CHẤM ĐIỂM ==========
         scoring_config = exam.get('scoring_config', {})
         
-        # Nếu không có scoring_config, mặc định 100% trắc nghiệm
         if not scoring_config:
             scoring_config = {
                 'multiple_choice': {'weight_percent': 100, 'points': 10}
@@ -1355,38 +1521,65 @@ def nop_bai_tracnghiem():
         }
         
         # ========== CHẤM PHẦN TRẮC NGHIỆM ==========
+        # Lấy danh sách câu hỏi
+        questions = exam.get('questions', [])
+        
+        # Nếu đề có sections
         sections = exam.get('sections', [])
+        if sections:
+            mc_section = next((s for s in sections if s['type'] == 'multiple_choice'), None)
+            if mc_section:
+                questions = mc_section.get('questions', [])
         
-        # Nếu đề không có sections (đề cũ), dùng questions trực tiếp
-        if not sections and exam.get('questions'):
-            sections = [{
-                'type': 'multiple_choice',
-                'questions': exam.get('questions', [])
-            }]
-        
-        mc_section = next((s for s in sections if s['type'] == 'multiple_choice'), None)
-        
-        if mc_section:
-            mc_questions = mc_section.get('questions', [])
+        if questions:
             correct_count = 0
             
-            for q in mc_questions:
-                q_id = str(q['id'])
+            for q in questions:
+                q_id = str(q.get('id', ''))
                 user_answer = answers.get(q_id, '').strip().upper()
-                correct_answer = q['correct_answer'].strip().upper()
                 
-                if user_answer == correct_answer:
+                # Lấy correct_answer
+                correct_answer = str(q.get('correct_answer', '')).strip().upper()
+                
+                # Nếu correct_answer dạng "C. Đáp án", chỉ lấy "C"
+                if '.' in correct_answer:
+                    correct_answer = correct_answer.split('.')[0].strip()
+                
+                # So sánh đáp án
+                is_correct = (user_answer == correct_answer)
+                
+                if is_correct:
                     correct_count += 1
                 else:
+                    # Lấy text của đáp án đúng
+                    correct_text = ''
+                    options = q.get('options')
+                    
+                    if isinstance(options, dict):
+                        # Options dạng dict: {"A": "Đáp án", "B": "Đáp án"}
+                        correct_text = options.get(correct_answer, '')
+                    elif isinstance(options, list):
+                        # Options dạng list: ["A. Đáp án", "B. Đáp án"]
+                        for opt in options:
+                            opt_str = str(opt)
+                            if opt_str.startswith(f"{correct_answer}.") or opt_str.startswith(f"{correct_answer}:"):
+                                if '.' in opt_str:
+                                    correct_text = opt_str.split('.', 1)[1].strip()
+                                elif ':' in opt_str:
+                                    correct_text = opt_str.split(':', 1)[1].strip()
+                                break
+                    
+                    # Thêm vào danh sách câu sai
                     result['wrong_answers'].append({
-                        'question_number': q['number'],
-                        'question_text': q['question'],
+                        'question_number': q.get('number', '?'),
+                        'question_text': q.get('question', ''),
                         'user_answer': user_answer if user_answer else 'Không trả lời',
                         'correct_answer': correct_answer,
+                        'correct_text': correct_text,
                         'explanation': q.get('explanation', '')
                     })
             
-            total_mc = len(mc_questions)
+            total_mc = len(questions)
             mc_percentage = (correct_count / total_mc) if total_mc > 0 else 0
             mc_score = mc_percentage * 10 * mc_weight
             
@@ -1395,11 +1588,15 @@ def nop_bai_tracnghiem():
                 'total_questions': total_mc,
                 'percentage': round(mc_percentage * 100, 1),
                 'raw_score': round(mc_score, 2),
-                'weight': mc_weight * 100
+                'weight': round(mc_weight * 100, 1)
             }
+            
+            print(f"  ✓ Trắc nghiệm: {correct_count}/{total_mc} đúng = {mc_score:.2f} điểm")
         
         # ========== CHẤM PHẦN TỰ LUẬN (NẾU CÓ) ==========
-        essay_section = next((s for s in sections if s['type'] == 'essay'), None)
+        essay_section = None
+        if sections:
+            essay_section = next((s for s in sections if s['type'] == 'essay'), None)
         
         if essay_section and essay_weight > 0:
             essay_questions = essay_section.get('questions', [])
@@ -1407,18 +1604,17 @@ def nop_bai_tracnghiem():
             total_essay_score = 0
             
             for q in essay_questions:
-                q_id = str(q['id'])
+                q_id = str(q.get('id', ''))
                 user_essay = essays.get(q_id, '').strip()
                 
-                # Validate độ dài
                 word_count = len(user_essay.split()) if user_essay else 0
                 min_words = q.get('min_words', 0)
                 max_words = q.get('max_words', 999999)
                 
                 if word_count < min_words:
                     essay_results.append({
-                        'question_number': q['number'],
-                        'question': q['question'],
+                        'question_number': q.get('number'),
+                        'question': q.get('question'),
                         'score': 0,
                         'max_score': q.get('points', 0),
                         'feedback': f'Bài viết quá ngắn ({word_count}/{min_words} từ)',
@@ -1428,8 +1624,8 @@ def nop_bai_tracnghiem():
                 
                 if word_count > max_words:
                     essay_results.append({
-                        'question_number': q['number'],
-                        'question': q['question'],
+                        'question_number': q.get('number'),
+                        'question': q.get('question'),
                         'score': 0,
                         'max_score': q.get('points', 0),
                         'feedback': f'Bài viết quá dài ({word_count}/{max_words} từ)',
@@ -1437,14 +1633,13 @@ def nop_bai_tracnghiem():
                     })
                     continue
                 
-                # Chấm bằng AI (nếu bật)
+                # Chấm bằng AI nếu bật
                 if scoring_config.get('essay', {}).get('ai_grading', False):
                     try:
                         from utils.gemini_api import grade_essay_with_ai
                         
                         ai_feedback = grade_essay_with_ai(user_essay, q, subject)
                         
-                        # Tính điểm theo rubric
                         rubric = q.get('grading_rubric', {})
                         essay_score = 0
                         max_points = q.get('points', 0)
@@ -1465,8 +1660,8 @@ def nop_bai_tracnghiem():
                         total_essay_score += essay_score
                         
                         essay_results.append({
-                            'question_number': q['number'],
-                            'question': q['question'],
+                            'question_number': q.get('number'),
+                            'question': q.get('question'),
                             'user_answer': user_essay,
                             'score': round(essay_score, 2),
                             'max_score': max_points,
@@ -1477,23 +1672,27 @@ def nop_bai_tracnghiem():
                     
                     except Exception as e:
                         print(f"❌ Lỗi chấm AI: {e}")
+                        max_points = q.get('points', 0)
+                        default_score = max_points * 0.5
+                        total_essay_score += default_score
+                        
                         essay_results.append({
-                            'question_number': q['number'],
-                            'question': q['question'],
-                            'score': 0,
-                            'max_score': q.get('points', 0),
+                            'question_number': q.get('number'),
+                            'question': q.get('question'),
+                            'score': round(default_score, 2),
+                            'max_score': max_points,
                             'feedback': 'Lỗi hệ thống chấm bài',
                             'word_count': word_count
                         })
                 else:
-                    # Không dùng AI, cho điểm trung bình
+                    # Không dùng AI, cho điểm mặc định
                     max_points = q.get('points', 0)
                     default_score = max_points * 0.7
                     total_essay_score += default_score
                     
                     essay_results.append({
-                        'question_number': q['number'],
-                        'question': q['question'],
+                        'question_number': q.get('number'),
+                        'question': q.get('question'),
                         'user_answer': user_essay,
                         'score': round(default_score, 2),
                         'max_score': max_points,
@@ -1511,32 +1710,33 @@ def nop_bai_tracnghiem():
                 'max_score': max_essay_points,
                 'percentage': round(essay_percentage * 100, 1),
                 'weighted_score': round(essay_weighted, 2),
-                'weight': essay_weight * 100,
+                'weight': round(essay_weight * 100, 1),
                 'results': essay_results
             }
+            
+            print(f"  ✓ Tự luận: {total_essay_score:.2f}/{max_essay_points} = {essay_weighted:.2f} điểm")
         
         # ========== TỔNG ĐIỂM ==========
-        mc_final = result['multiple_choice']['raw_score'] if result['multiple_choice'] else 0
-        essay_final = result['essay']['weighted_score'] if result['essay'] else 0
+        mc_final = result['multiple_choice']['raw_score'] if result.get('multiple_choice') else 0
+        essay_final = result['essay']['weighted_score'] if result.get('essay') else 0
         result['total_score'] = round(mc_final + essay_final, 2)
+        
+        print(f"  🎯 TỔNG ĐIỂM: {result['total_score']}/10")
         
         # ========== XÓA SESSION ==========
         session.pop(session_key, None)
         session.modified = True
         
-        # ⭐⭐⭐ TẠO PHÂN TÍCH AI ⭐⭐⭐
+        # ========== TẠO PHÂN TÍCH AI (NẾU CÓ CÂU SAI) ==========
         ai_analysis = None
         
-        # Chỉ tạo AI analysis nếu có câu sai
         if result.get('wrong_answers') and len(result['wrong_answers']) > 0:
             try:
                 print("🤖 Đang tạo phân tích AI...")
-                
                 from utils.gemini_api import analyze_exam_results
                 
                 subject_info = SUBJECTS.get(subject, {})
                 
-                # Chuẩn bị dữ liệu cho AI
                 analysis_data = {
                     'subject': subject,
                     'subject_name': subject_info.get('name', subject),
@@ -1547,11 +1747,10 @@ def nop_bai_tracnghiem():
                     'wrong_answers': result['wrong_answers']
                 }
                 
-                # Gọi AI để phân tích
                 ai_analysis = analyze_exam_results(analysis_data)
                 
                 if ai_analysis:
-                    print("✅ Đã tạo phân tích AI thành công")
+                    print("✅ Đã tạo phân tích AI")
                 else:
                     print("⚠️ Không thể tạo phân tích AI")
                     
@@ -1573,8 +1772,9 @@ def nop_bai_tracnghiem():
         
         subject_info = SUBJECTS.get(subject, {})
         
-        all_results.append({
-            'user_id': session['user_id'],
+        # Tạo object kết quả - ĐẢM BẢO KHÔNG CÓ UNDEFINED
+        new_result = {
+            'user_id': session.get('user_id'),
             'username': session.get('username', 'Unknown'),
             'subject': subject,
             'subject_name': subject_info.get('name', subject),
@@ -1582,13 +1782,28 @@ def nop_bai_tracnghiem():
             'subject_color': subject_info.get('color', '#95a5a6'),
             'exam_id': exam_id,
             'exam_title': exam.get('title', ''),
-            'result': result,
-            'ai_analysis': ai_analysis,  # ⭐ THÊM AI ANALYSIS
+            'result': {
+                'multiple_choice': result.get('multiple_choice'),
+                'essay': result.get('essay'),
+                'total_score': result.get('total_score', 0),
+                'wrong_answers': result.get('wrong_answers', [])
+            },
+            'ai_analysis': ai_analysis,  # None nếu không có
             'submitted_at': datetime.now().strftime('%d/%m/%Y %H:%M:%S')
-        })
+        }
         
-        with open(results_file, 'w', encoding='utf-8') as f:
-            json.dump(all_results, f, ensure_ascii=False, indent=2)
+        all_results.append(new_result)
+        
+        # Lưu file
+        try:
+            with open(results_file, 'w', encoding='utf-8') as f:
+                json.dump(all_results, f, ensure_ascii=False, indent=2)
+            print(f"✅ Đã lưu kết quả vào {results_file}")
+        except Exception as e:
+            print(f"❌ Lỗi lưu file: {e}")
+            # Vẫn trả về success cho user
+        
+        print(f"{'='*50}\n")
         
         return jsonify({
             'success': True,
@@ -1596,8 +1811,12 @@ def nop_bai_tracnghiem():
             'message': 'Nộp bài thành công'
         })
     
-    except FileNotFoundError:
+    except FileNotFoundError as e:
+        print(f"❌ FileNotFoundError: {e}")
         return jsonify({'success': False, 'message': 'Không tìm thấy file đề thi'}), 404
+    except json.JSONDecodeError as e:
+        print(f"❌ JSONDecodeError: {e}")
+        return jsonify({'success': False, 'message': 'Lỗi định dạng dữ liệu'}), 500
     except Exception as e:
         print(f"❌ ERROR: {str(e)}")
         import traceback
@@ -1612,40 +1831,120 @@ def nop_bai_tracnghiem():
 @student_required
 def lich_su_tracnghiem():
     """
-    Hiển thị lịch sử làm bài - Hỗ trợ 10 môn học
+    Hiển thị lịch sử làm bài - ĐÃ SỬA: Clean dữ liệu trước khi render
     """
     try:
         user_id = session.get('user_id')
         results_file = 'data/exam_results.json'
         
+        # Đọc file kết quả
         try:
             with open(results_file, 'r', encoding='utf-8') as f:
                 all_results = json.load(f)
         except FileNotFoundError:
             all_results = []
-        except json.JSONDecodeError:
-            print("ERROR: exam_results.json bị lỗi định dạng")
+            print("⚠️ File exam_results.json không tồn tại")
+        except json.JSONDecodeError as e:
+            print(f"❌ Lỗi đọc exam_results.json: {e}")
             all_results = []
         
+        # Lọc kết quả của user
         user_results = [r for r in all_results if r.get('user_id') == user_id]
-        user_results.sort(key=lambda x: x.get('submitted_at', ''), reverse=True)
         
-        # Thêm tên môn học và icon
+        # ========== CLEAN DỮ LIỆU TRƯỚC KHI RENDER ==========
+        def clean_undefined(obj):
+            """Loại bỏ tất cả Undefined trong object"""
+            if isinstance(obj, dict):
+                cleaned = {}
+                for key, value in obj.items():
+                    # Bỏ qua nếu value là Undefined
+                    if value is None or str(type(value)) == "<class 'jinja2.utils.Undefined'>":
+                        continue
+                    cleaned_value = clean_undefined(value)
+                    if cleaned_value is not None:
+                        cleaned[key] = cleaned_value
+                return cleaned if cleaned else None
+            elif isinstance(obj, list):
+                cleaned = []
+                for item in obj:
+                    if item is None or str(type(item)) == "<class 'jinja2.utils.Undefined'>":
+                        continue
+                    cleaned_item = clean_undefined(item)
+                    if cleaned_item is not None:
+                        cleaned.append(cleaned_item)
+                return cleaned
+            elif obj is None or str(type(obj)) == "<class 'jinja2.utils.Undefined'>":
+                return None
+            else:
+                return obj
+        
+        # Clean tất cả kết quả
+        cleaned_results = []
         for result in user_results:
-            subject = result.get('subject', '')
-            subject_info = SUBJECTS.get(subject, {'name': subject, 'icon': '📚'})
-            result['subject_name'] = subject_info['name']
-            result['subject_icon'] = subject_info['icon']
-            result['subject_color'] = subject_info.get('color', '#95a5a6')
+            try:
+                cleaned = clean_undefined(result)
+                if cleaned:
+                    # Đảm bảo có các field cần thiết
+                    cleaned.setdefault('exam_title', 'Không rõ')
+                    cleaned.setdefault('subject', 'unknown')
+                    cleaned.setdefault('subject_name', 'Không rõ')
+                    cleaned.setdefault('subject_icon', '📚')
+                    cleaned.setdefault('subject_color', '#95a5a6')
+                    cleaned.setdefault('submitted_at', 'Không rõ')
+                    
+                    # Xử lý result nested
+                    if 'result' in cleaned:
+                        result_data = cleaned['result']
+                        if isinstance(result_data, dict):
+                            # Lấy điểm
+                            cleaned['score'] = result_data.get('total_score', 0)
+                            
+                            # Lấy số câu đúng/tổng
+                            mc_data = result_data.get('multiple_choice')
+                            if mc_data and isinstance(mc_data, dict):
+                                cleaned['correct_count'] = mc_data.get('correct_count', 0)
+                                cleaned['total_questions'] = mc_data.get('total_questions', 0)
+                            else:
+                                cleaned['correct_count'] = 0
+                                cleaned['total_questions'] = 0
+                        else:
+                            cleaned['score'] = 0
+                            cleaned['correct_count'] = 0
+                            cleaned['total_questions'] = 0
+                    else:
+                        cleaned['score'] = 0
+                        cleaned['correct_count'] = 0
+                        cleaned['total_questions'] = 0
+                    
+                    cleaned_results.append(cleaned)
+            except Exception as e:
+                print(f"⚠️ Lỗi khi clean result: {e}")
+                continue
         
-        print(f"User {user_id} có {len(user_results)} bài đã làm")
+        # Sắp xếp theo thời gian
+        cleaned_results.sort(key=lambda x: x.get('submitted_at', ''), reverse=True)
+        
+        # Thêm tên môn học và icon nếu thiếu
+        for result in cleaned_results:
+            subject = result.get('subject', '')
+            if subject in SUBJECTS:
+                subject_info = SUBJECTS[subject]
+                result['subject_name'] = subject_info['name']
+                result['subject_icon'] = subject_info['icon']
+                result['subject_color'] = subject_info.get('color', '#95a5a6')
+        
+        print(f"\n{'='*50}")
+        print(f"📚 LỊCH SỬ LÀM BÀI:")
+        print(f"  User: {user_id}")
+        print(f"  Tổng số lần làm: {len(cleaned_results)}")
+        print(f"{'='*50}\n")
         
         return render_template('lichsu_tracnghiem.html', 
-                             results=user_results,
+                             results=cleaned_results,
                              username=session.get('username'))
     
     except Exception as e:
-        print(f"ERROR in lich_su_tracnghiem: {str(e)}")
+        print(f"❌ ERROR in lich_su_tracnghiem: {str(e)}")
         import traceback
         traceback.print_exc()
         flash(f'Lỗi khi tải lịch sử: {str(e)}', 'danger')
@@ -1684,7 +1983,7 @@ def reset_exam_session(subject, exam_id):
 @student_required
 def ket_qua_tracnghiem(subject, exam_id):
     """
-    Hiển thị kết quả bài làm - ⭐ BAO GỒM PHÂN TÍCH AI
+    Hiển thị kết quả bài làm
     """
     try:
         if not validate_subject(subject):
@@ -1694,6 +1993,7 @@ def ket_qua_tracnghiem(subject, exam_id):
         user_id = session.get('user_id')
         results_file = 'data/exam_results.json'
         
+        # Đọc kết quả
         try:
             with open(results_file, 'r', encoding='utf-8') as f:
                 all_results = json.load(f)
@@ -1701,6 +2001,7 @@ def ket_qua_tracnghiem(subject, exam_id):
             flash('Không tìm thấy kết quả bài làm', 'warning')
             return redirect(url_for('tracnghiem'))
         
+        # Tìm kết quả của user
         matching_results = [
             r for r in all_results 
             if r.get('user_id') == user_id 
@@ -1712,25 +2013,25 @@ def ket_qua_tracnghiem(subject, exam_id):
             flash('Không tìm thấy kết quả bài làm', 'warning')
             return redirect(url_for('tracnghiem'))
         
+        # Lấy lần làm gần nhất
         result_data = matching_results[-1]
         
-        # Thêm thông tin môn học
+        # Lấy thông tin môn học
         subject_info = SUBJECTS.get(subject, {'name': subject, 'icon': '📚', 'color': '#95a5a6'})
         
-        # ⭐ CHUẨN BỊ DỮ LIỆU CHO TEMPLATE
-        # Lấy kết quả thực tế từ nested structure
+        # Lấy kết quả thực tế
         actual_result = result_data.get('result', {})
         
-        # Tính toán các giá trị cần thiết
-        if actual_result.get('multiple_choice'):
-            mc_data = actual_result['multiple_choice']
+        # An toàn khi lấy dữ liệu
+        mc_data = actual_result.get('multiple_choice')
+        if mc_data:
             correct_count = mc_data.get('correct_count', 0)
             total_questions = mc_data.get('total_questions', 0)
         else:
             correct_count = 0
             total_questions = 0
         
-        # Tạo object result đơn giản cho template
+        # Tạo object result cho template
         template_result = {
             'score': actual_result.get('total_score', 0),
             'correct_count': correct_count,
@@ -1745,13 +2046,19 @@ def ket_qua_tracnghiem(subject, exam_id):
             'submitted_at': result_data.get('submitted_at', '')
         }
         
-        # ⭐ LẤY PHÂN TÍCH AI (nếu có)
-        ai_analysis = result_data.get('ai_analysis', None)
+        # Lấy phân tích AI (có thể None)
+        ai_analysis = result_data.get('ai_analysis')
         
-        if ai_analysis:
-            print(f"✅ Hiển thị phân tích AI cho user {user_id}")
-        else:
-            print(f"⚠️ Không có phân tích AI cho bài thi này")
+        # Debug log
+        print(f"\n{'='*50}")
+        print(f"📊 HIỂN THỊ KẾT QUẢ:")
+        print(f"  User: {user_id}")
+        print(f"  Exam: {exam_id}")
+        print(f"  Score: {template_result['score']}/10")
+        print(f"  Correct: {correct_count}/{total_questions}")
+        print(f"  Wrong answers: {len(template_result['wrong_answers'])}")
+        print(f"  Has AI analysis: {ai_analysis is not None}")
+        print(f"{'='*50}\n")
         
         return render_template('ketqua.html', 
                              result=template_result,
@@ -1759,7 +2066,7 @@ def ket_qua_tracnghiem(subject, exam_id):
                              username=session.get('username'))
     
     except Exception as e:
-        print(f"ERROR in ket_qua_tracnghiem: {str(e)}")
+        print(f"❌ ERROR in ket_qua_tracnghiem: {str(e)}")
         import traceback
         traceback.print_exc()
         flash(f'Lỗi khi hiển thị kết quả: {str(e)}', 'danger')
