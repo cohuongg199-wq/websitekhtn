@@ -3,3 +3,4 @@ Werkzeug==3.0.1
 google-generativeai==0.8.2
 requests==2.31.0
 gunicorn==22.0.0
+mammoth
