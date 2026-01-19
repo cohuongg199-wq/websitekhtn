@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Làm Bài Thi</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <script src="https://polyfill.io/v3/polyfill.min.js?features=es6"></script>
+    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <style>
+        body {
+            background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .main-container {
+            max-width: 1000px;
+            margin: 0 auto;
+        }
+        .card {
+            border-radius: 15px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+            margin-bottom: 20px;
+        }
+        .timer-card {
+            position: sticky;
+            top: 20px;
+            z-index: 100;
+        }
+        .timer-display {
+            font-size: 2.5rem;
+            font-weight: bold;
+            color: #28a745;
+        }
+        .timer-warning {
+            color: #ffc107;
+        }
+        .timer-danger {
+            color: #dc3545;
+            animation: pulse 1s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        .question-card {
+            background: #f8f9fa;
+            border-left: 4px solid #4facfe;
+            padding: 20px;
+            margin-bottom: 20px;
+            border-radius: 8px;
+        }
+        .answer-option {
+            padding: 15px;
+            margin: 10px 0;
+            border: 2px solid #dee2e6;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        .answer-option:hover {
+            background: #e9ecef;
+            border-color: #4facfe;
+        }
+        .answer-option.selected {
+            background: #d1ecf1;
+            border-color: #17a2b8;
+        }
+        .answer-option input[type="radio"] {
+            cursor: pointer;
+            transform: scale(1.3);
+        }
+        .progress-card {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+    </style>
+</head>
+<body>
+    <div class="main-container">
+        <!-- Timer Card -->
+        <div class="card timer-card">
+            <div class="card-body text-center p-3">
+                <div class="row align-items-center">
+                    <div class="col-md-4">
+                        <h6 class="mb-0">{{ exam.subject }}</h6>
+                        <small>{{ exam.teacher_name }}</small>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="timer-display" id="timer">--:--</div>
+                    </div>
+                    <div class="col-md-4">
+                        <button class="btn btn-success btn-lg" onclick="submitExam()">
+                            <i class="fas fa-paper-plane me-2"></i>Nộp Bài
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Progress Card -->
+        <div class="card progress-card">
+            <div class="card-body p-3">
+                <div class="d-flex justify-content-between align-items-center">
+                    <span><i class="fas fa-tasks me-2"></i>Tiến độ:</span>
+                    <span id="progress">0/{{ exam.questions|length }}</span>
+                </div>
+                <div class="progress mt-2" style="height: 8px;">
+                    <div class="progress-bar bg-success" id="progressBar" style="width: 0%"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Questions -->
+        <div class="card">
+            <div class="card-body p-4">
+                <form id="examForm">
+                    {% for question in exam.questions %}
+                    <div class="question-card">
+                        <h5 class="text-primary mb-3">
+                            <span class="badge bg-primary me-2">{{ loop.index }}</span>
+                            {{ question.question|safe }}
+                        </h5>
+                        
+                        <div class="answers">
+                            {% for key, value in question.answers.items() %}
+                            <label class="answer-option" for="q{{ loop.parent.loop.index }}_{{ key }}">
+                                <input type="radio" 
+                                       name="question_{{ loop.parent.loop.index }}" 
+                                       id="q{{ loop.parent.loop.index }}_{{ key }}"
+                                       value="{{ key }}"
+                                       onchange="updateProgress()">
+                                <strong class="ms-2">{{ key }})</strong> {{ value|safe }}
+                            </label>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    {% endfor %}
+                </form>
+
+                <div class="alert alert-warning">
+                    <i class="fas fa-exclamation-triangle me-2"></i>
+                    <strong>Lưu ý:</strong> Hãy kiểm tra kỹ câu trả lời trước khi nộp bài. Bài thi sẽ tự động nộp khi hết thời gian.
+                </div>
+
+                <button class="btn btn-success btn-lg w-100" onclick="submitExam()">
+                    <i class="fas fa-paper-plane me-2"></i>Nộp Bài Thi
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        const examId = '{{ exam.id }}';
+        const timeLimit = {{ exam.time_limit }};
+        const totalQuestions = {{ exam.questions|length }};
+        let remainingSeconds = 0;
+        let timerInterval;
+
+        // Initialize timer
+        async function initTimer() {
+            try {
+                const response = await fetch(`/api/exam/${examId}/check-time`);
+                const data = await response.json();
+
+                if (data.success && !data.is_expired) {
+                    remainingSeconds = data.remaining_time;
+                    startTimer();
+                } else {
+                    alert('Phiên làm bài đã hết hạn!');
+                    window.location.href = '{{ url_for("student_available_exams") }}';
+                }
+            } catch (error) {
+                console.error('Error checking time:', error);
+            }
+        }
+
+        function startTimer() {
+            updateTimerDisplay();
+            timerInterval = setInterval(() => {
+                remainingSeconds--;
+                updateTimerDisplay();
+
+                if (remainingSeconds <= 0) {
+                    clearInterval(timerInterval);
+                    autoSubmit();
+                }
+            }, 1000);
+        }
+
+        function updateTimerDisplay() {
+            const minutes = Math.floor(remainingSeconds / 60);
+            const seconds = remainingSeconds % 60;
+            const display = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+            
+            const timerEl = document.getElementById('timer');
+            timerEl.textContent = display;
+
+            // Color coding
+            timerEl.className = 'timer-display';
+            if (remainingSeconds < 60) {
+                timerEl.classList.add('timer-danger');
+            } else if (remainingSeconds < 300) {
+                timerEl.classList.add('timer-warning');
+            }
+        }
+
+        function updateProgress() {
+            const checkedCount = document.querySelectorAll('input[type="radio"]:checked').length;
+            document.getElementById('progress').textContent = `${checkedCount}/${totalQuestions}`;
+            
+            const percentage = (checkedCount / totalQuestions) * 100;
+            document.getElementById('progressBar').style.width = percentage + '%';
+
+            // Update selected style
+            document.querySelectorAll('.answer-option').forEach(option => {
+                option.classList.remove('selected');
+            });
+            document.querySelectorAll('input[type="radio"]:checked').forEach(radio => {
+                radio.closest('.answer-option').classList.add('selected');
+            });
+        }
+
+        async function submitExam() {
+            const checkedCount = document.querySelectorAll('input[type="radio"]:checked').length;
+            
+            if (checkedCount < totalQuestions) {
+                if (!confirm(`Bạn mới trả lời ${checkedCount}/${totalQuestions} câu. Bạn có chắc muốn nộp bài?`)) {
+                    return;
+                }
+            }
+
+            const answers = {};
+            for (let i = 1; i <= totalQuestions; i++) {
+                const selected = document.querySelector(`input[name="question_${i}"]:checked`);
+                if (selected) {
+                    answers[i] = selected.value;
+                }
+            }
+
+            try {
+                const response = await fetch(`/student/exam/${examId}/submit`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ answers })
+                });
+
+                const result = await response.json();
+
+                if (result.success) {
+                    clearInterval(timerInterval);
+                    alert(`✓ Nộp bài thành công!\n\nĐiểm: ${result.score}\nSố câu đúng: ${result.correct_count}/${totalQuestions}`);
+                    window.location.href = '{{ url_for("student_my_exam_results") }}';
+                } else {
+                    alert('✗ ' + result.message);
+                }
+            } catch (error) {
+                alert('✗ Lỗi: ' + error.message);
+            }
+        }
+
+        async function autoSubmit() {
+            alert('⏰ Hết thời gian! Bài thi sẽ được tự động nộp.');
+            await submitExam();
+        }
+
+        // Prevent accidental page leave
+        window.addEventListener('beforeunload', (e) => {
+            if (remainingSeconds > 0) {
+                e.preventDefault();
+                e.returnValue = '';
+            }
+        });
+
+        // Initialize
+        initTimer();
+    </script>
+</body>
+</html>

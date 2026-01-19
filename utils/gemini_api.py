@@ -1,362 +1,556 @@
-import google.generativeai as genai
-import re
+import os
 import json
+import mammoth
+import google.generativeai as genai
+from datetime import datetime
+from dotenv import load_dotenv
+from werkzeug.utils import secure_filename
 
-# Cấu hình API key
-GEMINI_API_KEY = "AIzaSyCJFuhVNjk_yV4HIP-mLlvLQHF3Nwz_jPg"
+load_dotenv()
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+
+if not GEMINI_API_KEY:
+    raise ValueError("Khong tim thay GEMINI_API_KEY trong file .env")
+
 genai.configure(api_key=GEMINI_API_KEY)
 
-# ==================== CONSTANTS ====================
+UPLOAD_FOLDER = 'uploads/exams'
+ALLOWED_EXTENSIONS = {'docx', 'doc'}
 MODEL_NAME = 'gemini-2.5-flash'
 
-SYSTEM_PROMPT_BASE = """
-Bạn là trợ lý AI cho học sinh THCS Việt Nam.
+os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
-QUY TẮC LATEX - BẮT BUỘC:
+SUBJECTS_CONFIG = {
+    'toan': {
+        'name': 'Toan',
+        'has_formulas': True,
+        'default_time': 45
+    },
+    'vat_ly': {
+        'name': 'Vat Ly',
+        'has_formulas': True,
+        'default_time': 45
+    },
+    'hoa_hoc': {
+        'name': 'Hoa Hoc',
+        'has_formulas': True,
+        'default_time': 45
+    },
+    'sinh_hoc': {
+        'name': 'Sinh Hoc',
+        'has_formulas': False,
+        'default_time': 45
+    },
+    'ngu_van': {
+        'name': 'Ngu Van',
+        'has_formulas': False,
+        'default_time': 60
+    },
+    'tieng_anh': {
+        'name': 'Tieng Anh',
+        'has_formulas': False,
+        'default_time': 45
+    },
+    'lich_su': {
+        'name': 'Lich Su',
+        'has_formulas': False,
+        'default_time': 45
+    },
+    'dia_ly': {
+        'name': 'Dia Ly',
+        'has_formulas': False,
+        'default_time': 45
+    }
+}
 
-1. MỌI công thức toán phải nằm RIÊNG BIỆT trên dòng mới:
 
-   SAI:
-   "Giải phương trình 2x + 3 = 7, ta có x = 2"
+def allowed_file(filename):
+    return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
 
-   ĐÚNG:
-   "Giải phương trình
 
-   $$2x + 3 = 7$$
+def extract_text_from_docx(file_path):
+    try:
+        with open(file_path, 'rb') as docx_file:
+            result = mammoth.extract_raw_text(docx_file)
+            return result.value
+    except Exception as e:
+        print(f"Loi doc file Word: {str(e)}")
+        return None
 
-   Ta có
 
-   $$x = 2$$"
+def convert_to_latex_quiz(text_content, subject, time_limit):
+    subject_info = SUBJECTS_CONFIG.get(subject, SUBJECTS_CONFIG['toan'])
+    has_formulas = subject_info['has_formulas']
+    
+    system_prompt = f"""
+Ban la chuyen gia bien soan de thi trac nghiem cho mon {subject_info['name']} cap THCS.
 
-2. HỆ PHƯƠNG TRÌNH - Format chuẩn:
+NHIEM VU: Chuyen doi noi dung thanh de thi trac nghiem JSON chuan.
 
-   $$\\begin{cases}
+QUY TAC LATEX (RAT QUAN TRONG):
+1. MOI cong thuc toan/ly/hoa phai dung cu phap LaTeX chuan
+2. Inline math: $x^2 + 3x - 5 = 0$
+3. Display math: $$\\frac{{a + b}}{{c}}$$
+4. Phan so: \\frac{{tu}}{{mau}}
+5. Luy thua: x^{{2}}, a^{{n}}
+6. Can bac hai: \\sqrt{{x}}
+7. He phuong trinh:
+   $$\\begin{{cases}}
    2x + y = 7 \\\\
    x - y = 2
-   \\end{cases}$$
+   \\end{{cases}}$$
+8. KHONG dung markdown **, __, # trong van ban
+9. KHONG dung icon, emoji
 
-   CHÚ Ý:
-   - Dùng 2 dấu \\\\ (4 backslash) giữa các dòng
-   - Mỗi phương trình trên 1 dòng riêng
-   - KHÔNG thêm số thứ tự (1), (2) trong cases
+YEU CAU:
+- Tao 10-20 cau hoi trac nghiem
+- Moi cau co 4 dap an (A, B, C, D)
+- Chi 1 dap an dung
+- Co giai thich chi tiet cho dap an dung
+- Voi mon co cong thuc: BAT BUOC dung LaTeX cho moi bieu thuc toan hoc
 
-3. CÚ PHÁP LATEX:
-   - Phân số: \\frac{tử}{mẫu}
-   - Lũy thừa: x^2 hoặc x^{10}
-   - Chỉ số dưới: x_1 hoặc x_{10}
-   - Căn bậc hai: \\sqrt{x}
-   - Nhân: \\times hoặc \\cdot
-   - Chia: \\div
-
-4. INLINE MATH ($...$):
-   - CHỈ dùng cho số/biến đơn giản trong câu: "với $x = 3$"
-   - KHÔNG dùng cho công thức phức tạp
-
-5. QUY TẮC QUAN TRỌNG:
-   - Sau mỗi $$...$$ phải có dòng trống
-   - TUYỆT ĐỐI KHÔNG trộn công thức với text:
-     ❌ "Bước 1: $$x = 2$$ nên ta có..."
-     ✅ "Bước 1:
-
-     $$x = 2$$
-
-     Vậy ta có..."
-
-6. VẼ HÌNH:
-   - Hình học/mạch điện/đồ thị: Dùng SVG trong ```svg ... ```
-   - Sơ đồ tư duy: Dùng Mermaid trong ```mermaid ... ```
-   - Luôn giải thích trước và sau khi vẽ
-
-7. FORMAT VĂN BẢN:
-   - KHÔNG dùng markdown **, __, # trong văn bản thường
-   - KHÔNG dùng icon, emoji không cần thiết
-   - Viết rõ ràng, dễ hiểu, phù hợp học sinh THCS
-"""
-
-
-# ==================== CORE FUNCTIONS ====================
-
-def chat_with_gemini(user_message, chat_history=None):
-    """
-    Chat với Gemini AI (có hỗ trợ context)
-    
-    Args:
-        user_message (str): Câu hỏi của học sinh
-        chat_history (list, optional): Lịch sử chat [{'role': 'user/model', 'parts': ['...']}]
-    
-    Returns:
-        str: Phản hồi từ AI
-    """
-    try:
-        if not user_message or not user_message.strip():
-            return "Vui lòng nhập câu hỏi."
-        
-        model = genai.GenerativeModel(
-            MODEL_NAME,
-            system_instruction=SYSTEM_PROMPT_BASE
-        )
-        
-        if chat_history:
-            chat = model.start_chat(history=chat_history)
-            response = chat.send_message(user_message)
-        else:
-            response = model.generate_content(user_message)
-        
-        response_text = response.text
-        
-        # DEBUG: In ra để kiểm tra
-        print("=" * 60)
-        print("RAW RESPONSE (first 500 chars):")
-        print(response_text[:500])
-        print("=" * 60)
-        
-        formatted = format_latex(response_text)
-        
-        print("AFTER FORMAT (first 500 chars):")
-        print(formatted[:500])
-        print("=" * 60)
-        
-        return formatted
-    
-    except Exception as e:
-        print(f"❌ Error in chat_with_gemini: {str(e)}")
-        return f"❌ Lỗi: {str(e)}"
-
-
-def process_response(response_text):
-    """
-    Tách text và diagrams từ response
-    
-    Returns:
-        dict: {
-            'text': str,
-            'svgs': list,
-            'mermaids': list,
-            'has_diagrams': bool
-        }
-    """
-    svg_pattern = r'```svg\s*(.*?)\s*```'
-    mermaid_pattern = r'```mermaid\s*(.*?)\s*```'
-    
-    svgs = re.findall(svg_pattern, response_text, re.DOTALL)
-    mermaids = re.findall(mermaid_pattern, response_text, re.DOTALL)
-    
-    clean_text = response_text
-    for svg in svgs:
-        clean_text = re.sub(r'```svg\s*' + re.escape(svg) + r'\s*```', '', clean_text, flags=re.DOTALL)
-    for mermaid in mermaids:
-        clean_text = re.sub(r'```mermaid\s*' + re.escape(mermaid) + r'\s*```', '', clean_text, flags=re.DOTALL)
-    
-    return {
-        'text': clean_text.strip(),
-        'svgs': [svg.strip() for svg in svgs],
-        'mermaids': [m.strip() for m in mermaids],
-        'has_diagrams': len(svgs) > 0 or len(mermaids) > 0
-    }
-
-
-def format_latex(text):
-    """
-    Format LaTeX ổn định cho KaTeX.
-    Bảo toàn mọi môi trường LaTeX quan trọng.
-    """
-
-    import re
-
-    # 1. Chuẩn hoá xuống dòng
-    text = text.replace("\r\n", "\n").replace("\r", "\n")
-
-    # ======================================================
-    # 2. XỬ LÝ HỆ PHƯƠNG TRÌNH (CASES)
-    # ======================================================
-    def fix_cases(match):
-        content = match.group(1)
-
-        lines = [l.strip() for l in content.split("\n") if l.strip()]
-        cleaned = " \\\\\n".join(lines)
-
-        return f"\n\n$$\n\\begin{{cases}}\n{cleaned}\n\\end{{cases}}\n$$\n\n"
-
-    text = re.sub(
-        r"\\begin\{cases\}(.*?)\\end\{cases\}",
-        fix_cases,
-        text,
-        flags=re.DOTALL
-    )
-
-    # ======================================================
-    # 3. CHUYỂN \[ ... \] → $$ ... $$
-    # ======================================================
-    text = re.sub(
-        r"\\\[(.*?)\\\]",
-        lambda m: f"\n\n$$\n{m.group(1).strip()}\n$$\n\n",
-        text,
-        flags=re.DOTALL
-    )
-
-    # ======================================================
-    # 4. CHUYỂN \( ... \) → $ ... $
-    # ======================================================
-    text = re.sub(
-        r"\\\((.*?)\\\)",
-        lambda m: f"${m.group(1).strip()}$",
-        text
-    )
-
-    # ======================================================
-    # 5. XỬ LÝ DISPLAY MATH $$ ... $$
-    # ======================================================
-    def handle_display(match):
-        formula = match.group(1).strip()
-
-        # Các block phức tạp – giữ nguyên
-        complex_envs = ["\\begin{cases}", "\\begin{align}", "\\begin{matrix}"]
-        if any(env in formula for env in complex_envs):
-            return f"\n\n$$\n{formula}\n$$\n\n"
-
-        # Không động vào toán tử, chỉ trim thôi
-        return f"\n\n$$\n{formula}\n$$\n\n"
-
-    text = re.sub(
-        r"\$\$(.*?)\$\$",
-        handle_display,
-        text,
-        flags=re.DOTALL
-    )
-
-    # ======================================================
-    # 6. INLINE MATH – chỉ xử lý vùng text ngoài display
-    # ======================================================
-    def clean_inline(m):
-        return f"${m.group(1).strip()}$"
-
-    parts = text.split("$$")
-    for i in range(0, len(parts), 2):  # chỉ xử lý phần ngoài display math
-        parts[i] = re.sub(
-            r"\$(?!\$)([^$]+?)\$(?!\$)",  # tránh $$ và tránh ký tự đơn
-            clean_inline,
-            parts[i]
-        )
-
-    text = "$$".join(parts)
-
-    # ======================================================
-    # 7. CLEAN CUỐI
-    # ======================================================
-    text = re.sub(r"\n{3,}", "\n\n", text)
-    return text.strip() + "\n"
-
-
-# ==================== EXAM ANALYSIS ====================
-
-def analyze_exam_results(exam_data):
-    """
-    Phân tích kết quả bài thi bằng AI
-    
-    Args:
-        exam_data (dict): {
-            'subject_name': str,
-            'exam_title': str,
-            'score': float,
-            'correct_count': int,
-            'total_questions': int,
-            'wrong_answers': list,
-            'time_spent_seconds': int
-        }
-    
-    Returns:
-        dict: {
-            'success': bool,
-            'overall_assessment': str,
-            'strengths': str,
-            'weaknesses': str,
-            'study_plan': str,
-            'encouragement': str,
-            'error': str (nếu có)
-        }
-    """
-    try:
-        subject_name = exam_data.get('subject_name', 'Môn học')
-        exam_title = exam_data.get('exam_title', 'Bài kiểm tra')
-        score = exam_data.get('score', 0)
-        correct_count = exam_data.get('correct_count', 0)
-        total_questions = exam_data.get('total_questions', 0)
-        wrong_answers = exam_data.get('wrong_answers', [])
-        time_spent = exam_data.get('time_spent_seconds', 0)
-        
-        percentage = round((correct_count / total_questions * 100), 1) if total_questions > 0 else 0
-        
-        # Tạo danh sách câu sai (tối đa 5 câu)
-        wrong_list = ""
-        if wrong_answers:
-            for idx, wrong in enumerate(wrong_answers[:5], 1):
-                wrong_list += f"""
-{idx}. Câu {wrong['question_number']}: {wrong['question_text']}
-    Học sinh chọn: {wrong['user_answer']}
-    Đáp án đúng: {wrong['correct_answer']}
-"""
-            if len(wrong_answers) > 5:
-                wrong_list += f"\n... và {len(wrong_answers) - 5} câu sai khác\n"
-        else:
-            wrong_list = "✓ Học sinh làm đúng tất cả!"
-        
-        # Xác định xếp loại
-        if score >= 9:
-            level = "Xuất sắc 🏆"
-        elif score >= 8:
-            level = "Giỏi ⭐"
-        elif score >= 6.5:
-            level = "Khá 👍"
-        elif score >= 5:
-            level = "Trung bình 📚"
-        else:
-            level = "Cần cố gắng 💪"
-        
-        prompt = f"""
-Bạn là giáo viên {subject_name} giàu kinh nghiệm, tận tâm với học sinh THCS.
-
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-📊 THÔNG TIN BÀI THI:
-• Môn: {subject_name} - {exam_title}
-• Điểm: {score}/10 ({percentage}%)
-• Đúng: {correct_count}/{total_questions}
-• Xếp loại: {level}
-• Thời gian: {time_spent // 60}p {time_spent % 60}s
-
-📝 CÁC CÂU SAI:
-{wrong_list}
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-NHIỆM VỤ: Phân tích chi tiết, cụ thể, động viên học sinh.
-
-YÊU CẦU:
-1. ĐÁNH GIÁ TỔNG QUAN (3-4 câu): Nhận xét điểm số, thời gian, ấn tượng chung
-2. ĐIỂM MẠNH (3-4 điểm): Kiến thức đã nắm vững, kỹ năng thành thạo
-3. ĐIỂM YẾU (3-4 điểm): Phân tích lỗi cụ thể, nguyên nhân
-4. KẾ HOẠCH HỌC TẬP (4-5 bước): Lộ trình cải thiện rõ ràng
-5. LỜI ĐỘNG VIÊN (2-3 câu): Khích lệ tinh thần
-
-QUY TẮC:
-✓ Thân thiện, gần gũi, phù hợp THCS (12-15 tuổi)
-✓ Cụ thể, dễ hiểu, ít thuật ngữ chuyên môn
-✓ Sử dụng emoji phù hợp
-✓ Động viên và tôn trọng học sinh
-
-TRẢ LỜI ĐÚNG ĐỊNH DẠNG JSON (KHÔNG thêm ```json):
+TRA VE DUNG DINH DANG JSON (KHONG them ```json):
 {{
-  "overall_assessment": "...",
-  "strengths": "...",
-  "weaknesses": "...",
-  "study_plan": "...",
-  "encouragement": "..."
+  "exam_title": "Ten de thi",
+  "subject": "{subject}",
+  "time_limit": {time_limit},
+  "total_questions": 15,
+  "questions": [
+    {{
+      "id": "q1",
+      "number": 1,
+      "question": "Cau hoi (dung LaTeX neu co cong thuc)",
+      "options": [
+        "A. Dap an A (dung LaTeX neu co)",
+        "B. Dap an B",
+        "C. Dap an C",
+        "D. Dap an D"
+      ],
+      "correct_answer": "A",
+      "explanation": "Giai thich chi tiet (dung LaTeX neu co)",
+      "difficulty": "easy|medium|hard"
+    }}
+  ]
 }}
 """
+    
+    try:
+        model = genai.GenerativeModel(
+            MODEL_NAME,
+            system_instruction=system_prompt
+        )
         
-        model = genai.GenerativeModel(MODEL_NAME)
+        prompt = f"""
+NOI DUNG TAI LIEU:
+{text_content[:8000]}
+
+Hay tao de thi trac nghiem cho mon {subject_info['name']}.
+{'Chu y: Mon nay co nhieu cong thuc, phai dung LaTeX chuan.' if has_formulas else ''}
+Thoi gian lam bai: {time_limit} phut.
+"""
+        
         response = model.generate_content(prompt)
         result_text = response.text.strip()
         
+        if '```json' in result_text:
+            result_text = result_text.split('```json')[1].split('```')[0].strip()
+        elif '```' in result_text:
+            result_text = result_text.split('```')[1].split('```')[0].strip()
+        
+        exam_data = json.loads(result_text)
+        
+        exam_data['subject'] = subject
+        exam_data['subject_name'] = subject_info['name']
+        exam_data['created_at'] = datetime.now().isoformat()
+        
+        return {
+            'success': True,
+            'exam_data': exam_data
+        }
+    
+    except json.JSONDecodeError as e:
+        print(f"Loi parse JSON: {e}")
+        return {
+            'success': False,
+            'error': 'AI tra ve dinh dang khong hop le'
+        }
+    except Exception as e:
+        print(f"Loi AI: {e}")
+        return {
+            'success': False,
+            'error': str(e)
+        }
+
+
+def save_exam_to_database(exam_data, teacher_id):
+    exams_file = 'data/teacher_exams.json'
+    
+    os.makedirs('data', exist_ok=True)
+    
+    try:
+        with open(exams_file, 'r', encoding='utf-8') as f:
+            all_exams = json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        all_exams = []
+    
+    exam_id = f"exam_{datetime.now().strftime('%Y%m%d%H%M%S')}_{len(all_exams) + 1}"
+    
+    exam_record = {
+        'id': exam_id,
+        'teacher_id': teacher_id,
+        'title': exam_data.get('exam_title', 'De thi'),
+        'subject': exam_data.get('subject'),
+        'subject_name': exam_data.get('subject_name'),
+        'time_limit': exam_data.get('time_limit', 45),
+        'total_questions': exam_data.get('total_questions', 0),
+        'questions': exam_data.get('questions', []),
+        'created_at': exam_data.get('created_at'),
+        'status': 'active',
+        'submissions_count': 0
+    }
+    
+    all_exams.append(exam_record)
+    
+    with open(exams_file, 'w', encoding='utf-8') as f:
+        json.dump(all_exams, f, ensure_ascii=False, indent=2)
+    
+    return exam_id
+
+
+def get_exams_by_teacher(teacher_id):
+    exams_file = 'data/teacher_exams.json'
+    
+    try:
+        with open(exams_file, 'r', encoding='utf-8') as f:
+            all_exams = json.load(f)
+        
+        teacher_exams = [e for e in all_exams if e['teacher_id'] == teacher_id]
+        teacher_exams.sort(key=lambda x: x.get('created_at', ''), reverse=True)
+        
+        return teacher_exams
+    except (FileNotFoundError, json.JSONDecodeError):
+        return []
+
+
+def get_exam_by_id(exam_id):
+    exams_file = 'data/teacher_exams.json'
+    
+    try:
+        with open(exams_file, 'r', encoding='utf-8') as f:
+            all_exams = json.load(f)
+        
+        return next((e for e in all_exams if e['id'] == exam_id), None)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return None
+
+
+def delete_exam(exam_id, teacher_id):
+    exams_file = 'data/teacher_exams.json'
+    
+    try:
+        with open(exams_file, 'r', encoding='utf-8') as f:
+            all_exams = json.load(f)
+        
+        exam = next((e for e in all_exams if e['id'] == exam_id), None)
+        
+        if not exam:
+            return {'success': False, 'message': 'De thi khong ton tai'}
+        
+        if exam['teacher_id'] != teacher_id:
+            return {'success': False, 'message': 'Ban khong co quyen xoa de thi nay'}
+        
+        all_exams = [e for e in all_exams if e['id'] != exam_id]
+        
+        with open(exams_file, 'w', encoding='utf-8') as f:
+            json.dump(all_exams, f, ensure_ascii=False, indent=2)
+        
+        return {'success': True, 'message': 'Xoa de thi thanh cong'}
+    
+    except Exception as e:
+        return {'success': False, 'message': str(e)}
+
+
+def submit_student_answer(exam_id, student_id, answers):
+    exam = get_exam_by_id(exam_id)
+    
+    if not exam:
+        return {'success': False, 'message': 'De thi khong ton tai'}
+    
+    questions = exam.get('questions', [])
+    correct_count = 0
+    wrong_answers = []
+    
+    for q in questions:
+        q_id = q['id']
+        user_answer = answers.get(q_id, '').strip().upper()
+        correct_answer = q['correct_answer'].strip().upper()
+        
+        if user_answer == correct_answer:
+            correct_count += 1
+        else:
+            wrong_answers.append({
+                'question_number': q['number'],
+                'question': q['question'],
+                'user_answer': user_answer if user_answer else 'Khong tra loi',
+                'correct_answer': correct_answer,
+                'explanation': q.get('explanation', '')
+            })
+    
+    total_questions = len(questions)
+    score = round((correct_count / total_questions) * 10, 2) if total_questions > 0 else 0
+    
+    submissions_file = 'data/exam_submissions.json'
+    
+    try:
+        with open(submissions_file, 'r', encoding='utf-8') as f:
+            all_submissions = json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        all_submissions = []
+    
+    submission = {
+        'id': f"sub_{datetime.now().strftime('%Y%m%d%H%M%S')}_{len(all_submissions) + 1}",
+        'exam_id': exam_id,
+        'student_id': student_id,
+        'exam_title': exam.get('title'),
+        'subject': exam.get('subject'),
+        'subject_name': exam.get('subject_name'),
+        'score': score,
+        'correct_count': correct_count,
+        'total_questions': total_questions,
+        'percentage': round((correct_count / total_questions) * 100, 1),
+        'wrong_answers': wrong_answers,
+        'submitted_at': datetime.now().isoformat()
+    }
+    
+    all_submissions.append(submission)
+    
+    with open(submissions_file, 'w', encoding='utf-8') as f:
+        json.dump(all_submissions, f, ensure_ascii=False, indent=2)
+    
+    exams_file = 'data/teacher_exams.json'
+    try:
+        with open(exams_file, 'r', encoding='utf-8') as f:
+            all_exams = json.load(f)
+        
+        for i, e in enumerate(all_exams):
+            if e['id'] == exam_id:
+                all_exams[i]['submissions_count'] = all_exams[i].get('submissions_count', 0) + 1
+                break
+        
+        with open(exams_file, 'w', encoding='utf-8') as f:
+            json.dump(all_exams, f, ensure_ascii=False, indent=2)
+    except:
+        pass
+    
+    return {
+        'success': True,
+        'submission': submission
+    }
+
+
+def get_exam_submissions(exam_id, teacher_id):
+    exam = get_exam_by_id(exam_id)
+    
+    if not exam:
+        return {'success': False, 'message': 'De thi khong ton tai'}
+    
+    if exam['teacher_id'] != teacher_id:
+        return {'success': False, 'message': 'Ban khong co quyen xem bai nop'}
+    
+    submissions_file = 'data/exam_submissions.json'
+    
+    try:
+        with open(submissions_file, 'r', encoding='utf-8') as f:
+            all_submissions = json.load(f)
+        
+        exam_submissions = [s for s in all_submissions if s['exam_id'] == exam_id]
+        exam_submissions.sort(key=lambda x: x.get('submitted_at', ''), reverse=True)
+        
+        return {
+            'success': True,
+            'submissions': exam_submissions,
+            'exam': exam
+        }
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {
+            'success': True,
+            'submissions': [],
+            'exam': exam
+        }
+
+
+def get_student_submissions(student_id):
+    submissions_file = 'data/exam_submissions.json'
+    
+    try:
+        with open(submissions_file, 'r', encoding='utf-8') as f:
+            all_submissions = json.load(f)
+        
+        student_submissions = [s for s in all_submissions if s['student_id'] == student_id]
+        student_submissions.sort(key=lambda x: x.get('submitted_at', ''), reverse=True)
+        
+        return student_submissions
+    except (FileNotFoundError, json.JSONDecodeError):
+        return []
+#########
+def grade_essay_with_ai(essay_content, question, subject):
+    """
+    Chấm bài tự luận bằng AI Gemini
+    Trả về điểm chi tiết theo từng tiêu chí
+    """
+    try:
+        model = genai.GenerativeModel(MODEL_NAME)
+        
+        # Lấy rubric từ câu hỏi
+        rubric = question.get('grading_rubric', {})
+        max_score = question.get('points', 10)
+        
+        # Tạo prompt chi tiết
+        rubric_text = "\n".join([
+            f"- {criterion}: {config.get('description', '')} ({config.get('weight_percent', 0)}%)"
+            for criterion, config in rubric.items()
+        ])
+        
+        prompt = f"""
+Bạn là giáo viên chấm bài tự luận môn {SUBJECTS_CONFIG.get(subject, {}).get('name', subject)}.
+
+CÂU HỎI:
+{question.get('question', '')}
+
+BÀI LÀM CỦA HỌC SINH:
+{essay_content}
+
+TIÊU CHÍ CHẤM ĐIỂM (thang điểm 10 cho mỗi tiêu chí):
+{rubric_text}
+
+YÊU CẦU:
+1. Đánh giá từng tiêu chí trên thang điểm 0-10
+2. Đưa ra nhận xét chi tiết cho mỗi tiêu chí
+3. Tổng hợp nhận xét chung
+
+TRẢ VỀ JSON (KHÔNG thêm ```json hoặc markdown):
+{{
+  "content_quality": {{
+    "score": 8.0,
+    "feedback": "Nội dung chính xác, đầy đủ..."
+  }},
+  "organization": {{
+    "score": 7.5,
+    "feedback": "Bố cục rõ ràng, mạch lạc..."
+  }},
+  "language": {{
+    "score": 8.5,
+    "feedback": "Ngôn từ phong phú, chính xác..."
+  }},
+  "creativity": {{
+    "score": 7.0,
+    "feedback": "Có ý tưởng mới, sáng tạo..."
+  }},
+  "overall_feedback": "Tổng quan: Bài làm tốt, cần cải thiện..."
+}}
+"""
+        
+        response = model.generate_content(prompt)
+        result_text = response.text.strip()
+        
+        # Xử lý response - loại bỏ markdown wrapper
+        if '```json' in result_text:
+            result_text = result_text.split('```json')[1].split('```')[0].strip()
+        elif '```' in result_text:
+            result_text = result_text.split('```')[1].split('```')[0].strip()
+        
         # Parse JSON
+        feedback = json.loads(result_text)
+        
+        return feedback
+    
+    except json.JSONDecodeError as e:
+        print(f"Lỗi parse JSON từ AI: {e}")
+        print(f"Response text: {result_text}")
+        
+        # Trả về feedback mặc định nếu lỗi
+        default_feedback = {}
+        for criterion in question.get('grading_rubric', {}).keys():
+            default_feedback[criterion] = {
+                'score': 5.0,
+                'feedback': 'Lỗi hệ thống chấm bài, vui lòng thử lại'
+            }
+        default_feedback['overall_feedback'] = 'Lỗi hệ thống chấm bài'
+        
+        return default_feedback
+    
+    except Exception as e:
+        print(f"Lỗi grade_essay_with_ai: {str(e)}")
+        
+        # Trả về feedback mặc định
+        default_feedback = {}
+        for criterion in question.get('grading_rubric', {}).keys():
+            default_feedback[criterion] = {
+                'score': 5.0,
+                'feedback': f'Lỗi: {str(e)}'
+            }
+        default_feedback['overall_feedback'] = f'Lỗi hệ thống: {str(e)}'
+        
+        return default_feedback
+
+
+def analyze_exam_results(analysis_data):
+    """
+    Phân tích kết quả bài thi bằng AI
+    Đưa ra nhận xét và gợi ý học tập
+    """
+    try:
+        model = genai.GenerativeModel(MODEL_NAME)
+        
+        subject_name = analysis_data.get('subject_name', '')
+        exam_title = analysis_data.get('exam_title', '')
+        total_score = analysis_data.get('total_score', 0)
+        correct_count = analysis_data.get('correct_count', 0)
+        total_questions = analysis_data.get('total_questions', 0)
+        wrong_answers = analysis_data.get('wrong_answers', [])
+        
+        # Tạo danh sách câu sai
+        wrong_list = "\n".join([
+            f"Câu {w['question_number']}: {w['question_text']}\n"
+            f"  - Bạn chọn: {w['user_answer']}\n"
+            f"  - Đáp án đúng: {w['correct_answer']}\n"
+            f"  - Giải thích: {w['explanation']}"
+            for w in wrong_answers[:5]  # Chỉ phân tích 5 câu đầu
+        ])
+        
+        prompt = f"""
+Bạn là giáo viên môn {subject_name}. Hãy phân tích kết quả bài thi của học sinh.
+
+THÔNG TIN BÀI THI:
+- Đề thi: {exam_title}
+- Điểm số: {total_score}/10
+- Số câu đúng: {correct_count}/{total_questions}
+- Tỷ lệ đúng: {round(correct_count/total_questions*100, 1) if total_questions > 0 else 0}%
+
+CÁC CÂU TRẢ LỜI SAI:
+{wrong_list}
+
+YÊU CẦU PHÂN TÍCH:
+1. Đánh giá tổng quan về kết quả (2-3 câu)
+2. Phân tích điểm mạnh của học sinh
+3. Phân tích điểm yếu và nguyên nhân có thể
+4. Đưa ra 3-5 gợi ý cụ thể để cải thiện
+5. Khuyến khích động viên học sinh
+
+TRẢ VỀ JSON (KHÔNG thêm ```json):
+{{
+  "overall_assessment": "Đánh giá tổng quan...",
+  "strengths": ["Điểm mạnh 1", "Điểm mạnh 2"],
+  "weaknesses": ["Điểm yếu 1", "Điểm yếu 2"],
+  "suggestions": ["Gợi ý 1", "Gợi ý 2", "Gợi ý 3"],
+  "encouragement": "Lời động viên..."
+}}
+"""
+        
+        response = model.generate_content(prompt)
+        result_text = response.text.strip()
+        
+        # Xử lý response
         if '```json' in result_text:
             result_text = result_text.split('```json')[1].split('```')[0].strip()
         elif '```' in result_text:
@@ -364,117 +558,43 @@ TRẢ LỜI ĐÚNG ĐỊNH DẠNG JSON (KHÔNG thêm ```json):
         
         analysis = json.loads(result_text)
         
-        # Validate
-        required_fields = ['overall_assessment', 'strengths', 'weaknesses', 'study_plan', 'encouragement']
-        for field in required_fields:
-            if field not in analysis:
-                analysis[field] = f"(Đang cập nhật...)"
-        
-        return {
-            'success': True,
-            **analysis
-        }
-        
-    except json.JSONDecodeError as e:
-        return {
-            'success': False,
-            'error': 'AI trả về định dạng không hợp lệ'
-        }
+        return analysis
+    
     except Exception as e:
-        return {
-            'success': False,
-            'error': str(e)
-        }
-
-
-# ==================== ESSAY GRADING ====================
-
-def grade_essay_with_ai(user_essay, question, subject):
+        print(f"Lỗi analyze_exam_results: {str(e)}")
+        return None
+####
+def chat_with_gemini(message, conversation_history=None):
     """
-    Chấm bài tự luận bằng AI
-    
-    Args:
-        user_essay (str): Bài làm của học sinh
-        question (dict): {'question': str, 'grading_rubric': dict, 'keywords': list}
-        subject (str): Môn học
-    
-    Returns:
-        dict: {
-            'content': {'score': 0-10, 'feedback': '...'},
-            'language': {'score': 0-10, 'feedback': '...'},
-            'structure': {'score': 0-10, 'feedback': '...'},
-            'overall_feedback': '...'
-        }
+    Chat với Gemini AI
     """
     try:
-        rubric = question.get('grading_rubric', {})
-        keywords = question.get('keywords', [])
-        
-        prompt = f"""
-Bạn là giáo viên môn {subject}. Chấm bài tự luận sau:
-
-**CÂU HỎI:** {question['question']}
-
-**BÀI LÀM:**
-{user_essay}
-
-**TIÊU CHÍ CHẤM:**
-"""
-        for criterion, config in rubric.items():
-            prompt += f"\n{criterion.upper()} ({config.get('weight_percent', 0)}%):"
-            for c in config.get('criteria', []):
-                prompt += f"\n  - {c}"
-        
-        prompt += f"""
-
-**TỪ KHÓA QUAN TRỌNG:** {', '.join(keywords)}
-
-TRẢ LỜI JSON (KHÔNG thêm ```json):
-{{
-  "content": {{"score": 0-10, "feedback": "..."}},
-  "language": {{"score": 0-10, "feedback": "..."}},
-  "structure": {{"score": 0-10, "feedback": "..."}},
-  "overall_feedback": "Tổng kết 2-3 câu"
-}}
-"""
-        
         model = genai.GenerativeModel(MODEL_NAME)
-        response = model.generate_content(prompt)
-        result_text = response.text.strip()
         
-        if '```json' in result_text:
-            result_text = result_text.split('```json')[1].split('```')[0].strip()
-        elif '```' in result_text:
-            result_text = result_text.split('```')[1].split('```')[0].strip()
+        # Xây dựng context từ lịch sử hội thoại
+        if conversation_history:
+            full_prompt = "\n".join([
+                f"{'User' if msg['role'] == 'user' else 'Assistant'}: {msg['content']}"
+                for msg in conversation_history
+            ])
+            full_prompt += f"\nUser: {message}"
+        else:
+            full_prompt = message
         
-        return json.loads(result_text)
+        response = model.generate_content(full_prompt)
+        return response.text
     
     except Exception as e:
-        print(f"❌ Lỗi AI: {e}")
-        return {
-            'content': {'score': 5, 'feedback': 'Lỗi hệ thống'},
-            'language': {'score': 5, 'feedback': 'Lỗi hệ thống'},
-            'structure': {'score': 5, 'feedback': 'Lỗi hệ thống'},
-            'overall_feedback': 'Không thể chấm bài. Vui lòng liên hệ giáo viên.'
-        }
+        print(f"Lỗi khi chat với Gemini: {str(e)}")
+        return f"Xin lỗi, đã có lỗi xảy ra: {str(e)}"
 
 
-# ==================== TEST ====================
-
+def process_response(response):
+    """
+    Xử lý response từ Gemini
+    """
+    return response
+####
 if __name__ == "__main__":
-    print("=== Test chat cơ bản ===")
-    response = chat_with_gemini("Công thức tính diện tích hình tròn?")
-    print(response)
-    print("\n" + "="*50 + "\n")
-    
-    print("=== Test giải hệ phương trình ===")
-    response = chat_with_gemini("Giải hệ phương trình: 2x + y = 7 và x - y = 2")
-    print(response)
-    print("\n" + "="*50 + "\n")
-    
-    print("=== Test vẽ hình ===")
-    response = chat_with_gemini("Vẽ tam giác vuông có cạnh 3cm và 4cm")
-    processed = process_response(response)
-    print("Text:", processed['text'][:150])
-    print("Số SVG:", len(processed['svgs']))
-    print("Có diagram:", processed['has_diagrams'])
+    print("Backend chuc nang tao de thi tu Word")
+    print("Cac mon ho tro:", list(SUBJECTS_CONFIG.keys()))

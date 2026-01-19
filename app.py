@@ -10,7 +10,20 @@ from utils.gemini_api import chat_with_gemini, process_response
 from utils.gemini_api import grade_essay_with_ai ############
 import json
 from datetime import datetime, timedelta
-
+from utils.gemini_api import (
+    allowed_file,
+    extract_text_from_docx,
+    convert_to_latex_quiz,
+    save_exam_to_database,
+    get_exams_by_teacher,
+    get_exam_by_id,
+    delete_exam,
+    submit_student_answer,
+    get_exam_submissions,
+    get_student_submissions,
+    SUBJECTS_CONFIG,
+    UPLOAD_FOLDER
+)
 app = Flask(__name__)
 app.secret_key = 'your-secret-key-here-change-in-production'
 app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(hours=2)
@@ -60,7 +73,363 @@ def student_required(f):
             return redirect(url_for('index'))
         return f(*args, **kwargs)
     return decorated_function
+#######################
+@app.route('/teacher/create-exam-from-word', methods=['GET', 'POST'])
+@login_required
+@teacher_required
+def create_exam_from_word():
+    if request.method == 'GET':
+        return render_template('teacher_create_exam_word.html',
+                             subjects=SUBJECTS_CONFIG,
+                             username=session.get('username'))
+    
+    try:
+        if 'file' not in request.files:
+            return jsonify({'success': False, 'message': 'Khong co file duoc tai len'})
+        
+        file = request.files['file']
+        
+        if file.filename == '':
+            return jsonify({'success': False, 'message': 'Khong co file nao duoc chon'})
+        
+        if not allowed_file(file.filename):
+            return jsonify({'success': False, 'message': 'Chi chap nhan file .doc hoac .docx'})
+        
+        subject = request.form.get('subject')
+        time_limit = request.form.get('time_limit', type=int)
+        
+        if not subject or subject not in SUBJECTS_CONFIG:
+            return jsonify({'success': False, 'message': 'Mon hoc khong hop le'})
+        
+        if not time_limit or time_limit < 5 or time_limit > 180:
+            return jsonify({'success': False, 'message': 'Thoi gian phai tu 5-180 phut'})
+        
+        filename = secure_filename(file.filename)
+        timestamp = datetime.now().strftime('%Y%m%d%H%M%S')
+        unique_filename = f"{timestamp}_{filename}"
+        file_path = os.path.join(UPLOAD_FOLDER, unique_filename)
+        
+        os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+        file.save(file_path)
+        
+        text_content = extract_text_from_docx(file_path)
+        
+        if not text_content:
+            os.remove(file_path)
+            return jsonify({'success': False, 'message': 'Khong the doc noi dung file Word'})
+        
+        if len(text_content.strip()) < 100:
+            os.remove(file_path)
+            return jsonify({'success': False, 'message': 'Noi dung file qua ngan, can it nhat 100 ky tu'})
+        
+        result = convert_to_latex_quiz(text_content, subject, time_limit)
+        
+        os.remove(file_path)
+        
+        if not result['success']:
+            return jsonify(result)
+        
+        exam_id = save_exam_to_database(result['exam_data'], session['user_id'])
+        
+        return jsonify({
+            'success': True,
+            'exam_id': exam_id,
+            'message': 'Tao de thi thanh cong',
+            'exam_data': result['exam_data']
+        })
+    
+    except Exception as e:
+        print(f"Loi create_exam_from_word: {str(e)}")
+        return jsonify({'success': False, 'message': f'Loi: {str(e)}'})
 
+
+@app.route('/teacher/my-exams')
+@login_required
+@teacher_required
+def teacher_my_exams():
+    exams = get_exams_by_teacher(session['user_id'])
+    
+    for exam in exams:
+        try:
+            created_dt = datetime.fromisoformat(exam['created_at'])
+            exam['created_at_formatted'] = created_dt.strftime('%d/%m/%Y %H:%M')
+        except:
+            exam['created_at_formatted'] = exam.get('created_at', 'Khong ro')
+    
+    return render_template('teacher_my_exams.html',
+                         exams=exams,
+                         subjects=SUBJECTS_CONFIG,
+                         username=session.get('username'))
+
+
+@app.route('/teacher/exam/<exam_id>')
+@login_required
+@teacher_required
+def teacher_exam_detail(exam_id):
+    exam = get_exam_by_id(exam_id)
+    
+    if not exam:
+        flash('De thi khong ton tai', 'danger')
+        return redirect(url_for('teacher_my_exams'))
+    
+    if exam['teacher_id'] != session['user_id']:
+        flash('Ban khong co quyen xem de thi nay', 'danger')
+        return redirect(url_for('teacher_my_exams'))
+    
+    try:
+        created_dt = datetime.fromisoformat(exam['created_at'])
+        exam['created_at_formatted'] = created_dt.strftime('%d/%m/%Y %H:%M')
+    except:
+        exam['created_at_formatted'] = exam.get('created_at', 'Khong ro')
+    
+    # FIX: Convert questions to proper format
+    if exam.get('questions'):
+        for q in exam['questions']:
+            # Ensure each question is a dict
+            if not isinstance(q, dict):
+                print(f"WARNING: Question is not dict: {type(q)}")
+                continue
+            
+            # Debug first question
+            if exam['questions'].index(q) == 0:
+                print("="*50)
+                print("FIRST QUESTION DEBUG:")
+                print(f"Type: {type(q)}")
+                print(f"Keys: {q.keys() if isinstance(q, dict) else 'N/A'}")
+                print(f"Data: {q}")
+                print("="*50)
+    
+    return render_template('teacher_exam_detail.html',
+                         exam=exam,
+                         username=session.get('username'))
+
+
+@app.route('/teacher/exam/<exam_id>/delete', methods=['POST'])
+@login_required
+@teacher_required
+def teacher_delete_exam(exam_id):
+    result = delete_exam(exam_id, session['user_id'])
+    return jsonify(result)
+
+
+@app.route('/teacher/exam/<exam_id>/submissions')
+@login_required
+@teacher_required
+def teacher_exam_submissions(exam_id):
+    result = get_exam_submissions(exam_id, session['user_id'])
+    
+    if not result['success']:
+        flash(result['message'], 'danger')
+        return redirect(url_for('teacher_my_exams'))
+    
+    exam = result['exam']
+    submissions = result['submissions']
+    
+    from utils.auth import get_user_by_id
+    
+    for sub in submissions:
+        student = get_user_by_id(sub['student_id'])
+        sub['student_name'] = student['username'] if student else 'Khong ro'
+        sub['student_email'] = student.get('email', '') if student else ''
+        
+        try:
+            submitted_dt = datetime.fromisoformat(sub['submitted_at'])
+            sub['submitted_at_formatted'] = submitted_dt.strftime('%d/%m/%Y %H:%M')
+        except:
+            sub['submitted_at_formatted'] = sub.get('submitted_at', 'Khong ro')
+    
+    return render_template('teacher_exam_submissions.html',
+                         exam=exam,
+                         submissions=submissions,
+                         username=session.get('username'))
+
+
+@app.route('/student/available-exams')
+@login_required
+@student_required
+def student_available_exams():
+    exams_file = 'data/teacher_exams.json'
+    
+    try:
+        with open(exams_file, 'r', encoding='utf-8') as f:
+            import json
+            all_exams = json.load(f)
+        
+        active_exams = [e for e in all_exams if e.get('status') == 'active']
+        
+        for exam in active_exams:
+            from utils.auth import get_user_by_id
+            teacher = get_user_by_id(exam['teacher_id'])
+            exam['teacher_name'] = teacher['username'] if teacher else 'Khong ro'
+            
+            try:
+                created_dt = datetime.fromisoformat(exam['created_at'])
+                exam['created_at_formatted'] = created_dt.strftime('%d/%m/%Y %H:%M')
+            except:
+                exam['created_at_formatted'] = exam.get('created_at', 'Khong ro')
+        
+        active_exams.sort(key=lambda x: x.get('created_at', ''), reverse=True)
+    
+    except:
+        active_exams = []
+    
+    return render_template('student_available_exams.html',
+                         exams=active_exams,
+                         subjects=SUBJECTS_CONFIG,
+                         username=session.get('username'))
+
+################
+
+
+@app.route('/student/exam/<exam_id>/submit', methods=['POST'])
+@login_required
+@student_required
+def student_submit_exam(exam_id):
+    try:
+        data = request.get_json()
+        answers = data.get('answers', {})
+        
+        session_key = f'exam_start_{exam_id}'
+        
+        if session_key not in session:
+            return jsonify({'success': False, 'message': 'Phien lam bai da het han'})
+        
+        exam = get_exam_by_id(exam_id)
+        
+        if not exam:
+            return jsonify({'success': False, 'message': 'De thi khong ton tai'})
+        
+        start_time = datetime.fromisoformat(session[session_key])
+        elapsed_seconds = (datetime.now() - start_time).total_seconds()
+        time_limit_seconds = exam['time_limit'] * 60
+        
+        if elapsed_seconds > time_limit_seconds:
+            session.pop(session_key, None)
+            return jsonify({'success': False, 'message': 'Da het thoi gian lam bai'})
+        
+        result = submit_student_answer(exam_id, session['user_id'], answers)
+        
+        session.pop(session_key, None)
+        session.modified = True
+        
+        return jsonify(result)
+    
+    except Exception as e:
+        print(f"Loi student_submit_exam: {str(e)}")
+        return jsonify({'success': False, 'message': str(e)})
+
+
+@app.route('/student/my-exam-results')
+@login_required
+@student_required
+def student_my_exam_results():
+    submissions = get_student_submissions(session['user_id'])
+    
+    for sub in submissions:
+        try:
+            submitted_dt = datetime.fromisoformat(sub['submitted_at'])
+            sub['submitted_at_formatted'] = submitted_dt.strftime('%d/%m/%Y %H:%M')
+        except:
+            sub['submitted_at_formatted'] = sub.get('submitted_at', 'Khong ro')
+    
+    return render_template('student_exam_results.html',
+                         submissions=submissions,
+                         username=session.get('username'))
+
+
+@app.route('/student/exam-result/<submission_id>')
+@login_required
+@student_required
+def student_exam_result_detail(submission_id):
+    submissions_file = 'data/exam_submissions.json'
+    
+    try:
+        with open(submissions_file, 'r', encoding='utf-8') as f:
+            import json
+            all_submissions = json.load(f)
+        
+        submission = next((s for s in all_submissions if s['id'] == submission_id), None)
+        
+        if not submission:
+            flash('Khong tim thay ket qua', 'danger')
+            return redirect(url_for('student_my_exam_results'))
+        
+        if submission['student_id'] != session['user_id']:
+            flash('Ban khong co quyen xem ket qua nay', 'danger')
+            return redirect(url_for('student_my_exam_results'))
+        
+        try:
+            submitted_dt = datetime.fromisoformat(submission['submitted_at'])
+            submission['submitted_at_formatted'] = submitted_dt.strftime('%d/%m/%Y %H:%M')
+        except:
+            submission['submitted_at_formatted'] = submission.get('submitted_at', 'Khong ro')
+        
+        return render_template('student_exam_result_detail.html',
+                             submission=submission,
+                             username=session.get('username'))
+    
+    except Exception as e:
+        flash(f'Loi: {str(e)}', 'danger')
+        return redirect(url_for('student_my_exam_results'))
+
+
+@app.route('/api/exam/<exam_id>/check-time')
+@login_required
+@student_required
+def re_api_check_exam_time(exam_id):
+    session_key = f'exam_start_{exam_id}'
+    
+    if session_key not in session:
+        return jsonify({
+            'success': False,
+            'message': 'Session khong ton tai',
+            'is_expired': True,
+            'remaining_time': 0
+        })
+    
+    try:
+        exam = get_exam_by_id(exam_id)
+        
+        if not exam:
+            return jsonify({
+                'success': False,
+                'message': 'De thi khong ton tai',
+                'is_expired': True,
+                'remaining_time': 0
+            })
+        
+        time_limit = exam.get('time_limit', 45)
+        start_time = datetime.fromisoformat(session[session_key])
+        elapsed_seconds = (datetime.now() - start_time).total_seconds()
+        remaining_seconds = (time_limit * 60) - elapsed_seconds
+        
+        if remaining_seconds <= 0:
+            session.pop(session_key, None)
+            session.modified = True
+            
+            return jsonify({
+                'success': True,
+                'remaining_time': 0,
+                'is_expired': True,
+                'message': 'Het thoi gian'
+            })
+        
+        return jsonify({
+            'success': True,
+            'remaining_time': int(remaining_seconds),
+            'is_expired': False,
+            'time_limit_minutes': time_limit
+        })
+    
+    except Exception as e:
+        print(f"Loi api_check_exam_time: {e}")
+        return jsonify({
+            'success': False,
+            'message': str(e),
+            'is_expired': True,
+            'remaining_time': 0
+        })
+####################
 
 @app.route('/')
 def index():

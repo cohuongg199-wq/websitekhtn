@@ -5,28 +5,28 @@
 {% block content %}
 <div class="container dashboard">
     <div class="welcome-section">
-        <h1>Chào mừng, Giáo viên {{ username }}! </h1>
+        <h1>Chào mừng, Giáo viên {{ username }}! 👨‍🏫</h1>
         <p class="subtitle">Quản lý khóa học và theo dõi tiến độ học sinh</p>
     </div>
 
     <div class="stats-grid">
         <div class="stat-card">
-            <div class="stat-icon"></div>
+            <div class="stat-icon">📚</div>
             <h3>{{ courses|length }}</h3>
             <p>Khóa học của bạn</p>
         </div>
         <div class="stat-card">
-            <div class="stat-icon"></div>
+            <div class="stat-icon">👥</div>
             <h3>{{ courses|sum(attribute='students_enrolled') }}</h3>
             <p>Tổng học sinh</p>
         </div>
         <div class="stat-card">
-            <div class="stat-icon"></div>
+            <div class="stat-icon">📖</div>
             <h3>{{ courses|sum(attribute='total_lessons') }}</h3>
             <p>Tổng bài học</p>
         </div>
         <div class="stat-card">
-            <div class="stat-icon"></div>
+            <div class="stat-icon">✅</div>
             <h3>{{ courses|selectattr('students_enrolled', 'greaterthan', 0)|list|length }}</h3>
             <p>Khóa đang hoạt động</p>
         </div>
@@ -34,7 +34,7 @@
 
     <section class="dashboard-section">
         <div class="section-header">
-            <h2> Khóa học của bạn</h2>
+            <h2>📚 Khóa học của bạn</h2>
             <a href="{{ url_for('create_course') }}" class="btn btn-primary">
                 ➕ Tạo khóa học mới
             </a>
@@ -57,7 +57,7 @@
                 
                 <div class="course-stats">
                     <div class="stat-item">
-                        <span class="stat-icon-small"></span>
+                        <span class="stat-icon-small">📖</span>
                         <span>{{ item.total_lessons }} bài học</span>
                     </div>
                     <div class="stat-item">
@@ -68,13 +68,13 @@
                 
                 <div class="course-actions">
                     <a href="{{ url_for('course_detail', course_id=item.course.id) }}" class="btn btn-outline btn-small">
-                         Xem
+                        👁️ Xem
                     </a>
                     <a href="{{ url_for('edit_course', course_id=item.course.id) }}" class="btn btn-secondary btn-small">
-                         Sửa
+                        ✏️ Sửa
                     </a>
                     <button onclick="deleteCourse('{{ item.course.id }}', '{{ item.course.title }}')" class="btn btn-danger btn-small">
-                         Xóa
+                        🗑️ Xóa
                     </button>
                 </div>
             </div>
@@ -82,7 +82,7 @@
         </div>
         {% else %}
         <div class="empty-state">
-            <div class="empty-icon"></div>
+            <div class="empty-icon">📚</div>
             <h3>Bạn chưa tạo khóa học nào</h3>
             <p>Hãy tạo khóa học đầu tiên để bắt đầu giảng dạy!</p>
             <a href="{{ url_for('create_course') }}" class="btn btn-primary btn-large">
@@ -92,21 +92,47 @@
         {% endif %}
     </section>
 
+    <!-- ===== PHẦN MỚI: QUẢN LÝ ĐỀ THI ===== -->
     <section class="dashboard-section">
         <div class="section-header">
-            <h2> Quản lý học sinh</h2>
+            <h2>📝 Quản lý đề thi</h2>
+            <a href="{{ url_for('create_exam_from_word') }}" class="btn btn-success">
+                ➕ Tạo đề thi mới
+            </a>
+        </div>
+        
+        <div class="management-grid">
+            <a href="{{ url_for('teacher_my_exams') }}" class="management-card exam-card">
+                <div class="management-icon">📁</div>
+                <h4>Đề thi của tôi</h4>
+                <p>Xem và quản lý tất cả đề thi bạn đã tạo</p>
+                <span class="arrow">→</span>
+            </a>
+            
+            <a href="{{ url_for('create_exam_from_word') }}" class="management-card exam-card">
+                <div class="management-icon">📤</div>
+                <h4>Tạo đề từ Word</h4>
+                <p>Upload file Word để tự động tạo đề thi</p>
+                <span class="arrow">→</span>
+            </a>
+        </div>
+    </section>
+
+    <section class="dashboard-section">
+        <div class="section-header">
+            <h2>👥 Quản lý học sinh</h2>
         </div>
         
         <div class="management-grid">
             <a href="{{ url_for('students_progress') }}" class="management-card">
-                <div class="management-icon"></div>
+                <div class="management-icon">📊</div>
                 <h4>Tiến độ học sinh</h4>
                 <p>Xem chi tiết tiến độ học tập của từng học sinh</p>
                 <span class="arrow">→</span>
             </a>
             
             <a href="{{ url_for('view_submissions') }}" class="management-card">
-                <div class="management-icon"></div>
+                <div class="management-icon">📋</div>
                 <h4>Bài nộp</h4>
                 <p>Xem và chấm điểm bài tập học sinh đã nộp</p>
                 <span class="arrow">→</span>
@@ -344,6 +370,25 @@ async function deleteCourse(courseId, courseTitle) {
     transform: translateY(-3px);
 }
 
+/* ===== STYLE MỚI CHO CARD ĐỀ THI ===== */
+.exam-card {
+    background: linear-gradient(135deg, #fff5f5 0%, #ffe8e8 100%);
+    border-color: #ffa5a5;
+}
+
+.exam-card:hover {
+    border-color: #ff6b6b;
+    background: linear-gradient(135deg, #fff0f0 0%, #ffe0e0 100%);
+}
+
+.exam-card .management-icon {
+    color: #ff6b6b;
+}
+
+.exam-card .arrow {
+    color: #ff6b6b;
+}
+
 .management-icon {
     font-size: 48px;
     margin-bottom: 15px;
@@ -411,6 +456,15 @@ async function deleteCourse(courseId, courseTitle) {
 
 .btn-primary:hover {
     background-color: #0056b3;
+}
+
+.btn-success {
+    background-color: #28a745;
+    color: white;
+}
+
+.btn-success:hover {
+    background-color: #218838;
 }
 
 .btn-secondary {
